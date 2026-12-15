@@ -1,33 +1,69 @@
 # laravel-rust-dom-crawler
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-dom-crawler/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-dom-crawler/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20234%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT AND BSD-3-Clause](https://img.shields.io/badge/licence-MIT%20AND%20BSD--3--Clause-blue?style=flat)](#status-and-licence)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-dom-crawler/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-dom-crawler/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/dom-crawler/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20234%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT AND BSD-3-Clause](https://img.shields.io/badge/licence-MIT%20AND%20BSD--3--Clause-blue?style=flat)](#status-and-licence)
 <!-- /kit:badges -->
 
-Rust port of [`symfony/dom-crawler`](https://github.com/symfony/dom-crawler): and symfony/css-selector: CSS3 selector to XPath compilation and HTML/XML DOM traversal, links, images, and forms.
+Rust port of [`symfony/dom-crawler`](https://github.com/symfony/dom-crawler) and [`symfony/css-selector`](https://github.com/symfony/css-selector): CSS3/4 selector to XPath 1.0 compilation, bounded HTML5/XML DOM traversal, URI resolution, links, images, HTML forms, and Laravel response integration.
 
-It aims to produce the same output as the PHP package on Laravel for Rust, and is tested against fixtures
-that PHP itself generates.
-
-**Status:** in development, not released yet.
+Community package, not affiliated with Laravel.
 
 ## Quick start
 
-```toml
-[dependencies]
-laravel-rust-dom-crawler = { git = "https://github.com/bowerbird-si/laravel-rust-dom-crawler" }
+```shellscript
+cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler
 ```
+
+The example below compiles and runs in CI ([`crates/laravel-rust-dom-crawler/examples/quickstart.rs`](crates/laravel-rust-dom-crawler/examples/quickstart.rs)):
 
 ```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+use laravel_rust_dom_crawler::{Crawler, CssSelectorConverter, Error};
 
-fn main() {
-    println!("laravel-rust-dom-crawler {}", laravel_rust_dom_crawler::version());
+fn main() -> Result<(), Error> {
+    // 1. Compile a CSS3/4 selector to XPath 1.0
+    let converter = CssSelectorConverter::html();
+    let xpath = converter.to_xpath("article.post > h2 + p")?;
+    println!("Compiled XPath: {xpath}");
+
+    // 2. Crawl an HTML document with base URI resolution
+    let html = r#"
+        <!doctype html>
+        <html lang="en">
+          <body>
+            <article class="post">
+              <h2>Release Notes</h2>
+              <p>DOM crawling and CSS selector compilation in Rust.</p>
+              <a href="/guides/getting-started">Read the guide</a>
+            </article>
+            <form action="/subscribe" method="post">
+              <input type="text" name="topic" value="">
+              <input type="checkbox" name="updates" value="yes">
+              <button type="submit">Subscribe</button>
+            </form>
+          </body>
+        </html>
+    "#;
+
+    let crawler = Crawler::from_html(html, Some("https://example.com/news/"), None)?;
+    let summary = crawler.filter("article.post > h2 + p")?.text(true)?;
+    println!("Summary: {summary}");
+
+    // 3. Resolve a link relative to the page URI
+    let link = crawler.select_link("Read the guide")?.link("get")?;
+    println!("Guide URL: {}", link.uri()?);
+
+    // 4. Populate and inspect an HTML form
+    let mut form = crawler.select_button("Subscribe")?.form(None, None)?;
+    form.set_field("topic", "releases")?;
+    if let Some(checkbox) = form.get_field_mut("updates")?.as_choice_mut() {
+        checkbox.tick()?;
+    }
+    println!("Form target: {} {}", form.method(), form.uri()?);
+    println!("Form values: {:?}", form.values());
+
+    Ok(())
 }
 ```
-
-The same program is [`crates/laravel-rust-dom-crawler/examples/quickstart.rs`](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/crates/laravel-rust-dom-crawler/examples/quickstart.rs);
-CI builds and runs it.
 
 ## PHP parity
 
@@ -43,13 +79,34 @@ Fixtures are generated by PHP itself: PHP 8.5, symfony/css-selector v8.2.1, symf
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
+<!-- kit:counts -->
+20 tests · 234 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+<!-- /kit:counts -->
+
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+All 36 tracked abilities match PHP's behaviour across the 234 conformance fixtures. API idioms differ where Rust provides stronger safety guarantees:
+
+- **Typed errors:** Fallible calls return `Result<T, Error>` (`#[non_exhaustive]`) instead of throwing `InvalidArgumentException` or `LogicException`.
+- **Safe XML parsing:** `add_xml_content` always disables DTDs and external entities (`roxmltree` with `allow_dtd = false`) and configures resource bounds through `Limits` instead of raw `LIBXML_*` bitflags.
+- **Immutable arena DOM:** Nodes use lightweight `NodeId` handles inside `Arc<Document>` rather than mutable `\DOMDocument` objects, preventing stack overflow on `Drop`.
+- **Scoped cache and temp uploads:** `CssSelectorConverter` configures LRU cache size per instance (no global static), and `FileFormField::upload` removes temporary file copies automatically on `Drop`.
 
 ## Installation and configuration
 
-See the [guide](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/docs/index.md).
+For a Laravel for Rust application (includes `TestResponseExt` and `HttpResponseExt`):
+
+```shellscript
+cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler
+```
+
+For framework-free usage (CSS selector compiler, HTML5/XML crawler, XPath 1.0, URI resolver, links, images, and forms):
+
+```shellscript
+cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler-core
+```
+
+Configure document size, node count, nesting depth, selector complexity, and XPath step limits with `Limits::new()` passed to `Crawler::with_limits` or `CssSelectorConverter::with_limits`. See [the documentation](docs/index.md) for guides, cookbook recipes, and [security notes](docs/security.md).
 
 ## Compatibility
 
@@ -60,10 +117,6 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/ma
 | `laravel-rust-dom-crawler-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
-<!-- kit:counts -->
-17 tests · 234 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
-<!-- /kit:counts -->
-
 <!-- kit:related -->
 ## Related packages
 
@@ -72,18 +125,19 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/ma
 
 ## Contributing
 
-Issues and pull requests are welcome, of any size: bug reports, failing test cases, docs fixes, new
-features. Contributions written with AI coding agents are welcome too; please say what you checked. Run
-`scripts/kit ci` before opening a pull request, and see [CONTRIBUTING.md](CONTRIBUTING.md). If you aren't
-sure, open an issue first.
+Contributions of every size are welcome, including AI-assisted ones — please say what you checked in your pull request. Run `scripts/kit ci` before opening a pull request, see [CONTRIBUTING.md](CONTRIBUTING.md), and open an issue if you are unsure about a design choice.
 
 ## Credits
 
-Based on [symfony/dom-crawler](https://github.com/symfony/dom-crawler). Its licence notice is in [NOTICE](NOTICE).
+- Based on [`symfony/dom-crawler`](https://github.com/symfony/dom-crawler) v8.2.1 (MIT) and [`symfony/css-selector`](https://github.com/symfony/css-selector) v8.2.1 (MIT).
+- CSS selector translation logic originates from Python [`cssselect`](https://github.com/scrapy/cssselect) v0.7.1 (BSD-3-Clause), ported by `symfony/css-selector`.
+- HTML5 parsing uses [`html5ever`](https://github.com/servo/html5ever) and XML parsing uses [`roxmltree`](https://github.com/linebender/roxmltree).
+
+Legally required third-party notices are preserved in [NOTICE](NOTICE) and [LICENSES/](LICENSES/).
 
 ## Status and licence
 
-Maintenance status: active.
+Status: active. Community package, not affiliated with Laravel.
 
 <!-- kit:licence -->
 Licence: `MIT AND BSD-3-Clause`. The [MIT licence](LICENSE) covers the code.
@@ -91,5 +145,3 @@ Licence: `MIT AND BSD-3-Clause`. The [MIT licence](LICENSE) covers the code.
 - `laravel-rust-dom-crawler`: `MIT AND BSD-3-Clause`. See [NOTICE](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/crates/laravel-rust-dom-crawler/NOTICE) and [LICENSES/](https://github.com/bowerbird-si/laravel-rust-dom-crawler/tree/main/crates/laravel-rust-dom-crawler/LICENSES/) for bundled data.
 - `laravel-rust-dom-crawler-core`: `MIT AND BSD-3-Clause`. See [NOTICE](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/main/crates/laravel-rust-dom-crawler-core/NOTICE) and [LICENSES/](https://github.com/bowerbird-si/laravel-rust-dom-crawler/tree/main/crates/laravel-rust-dom-crawler-core/LICENSES/) for bundled data.
 <!-- /kit:licence -->
-
-Community package, not affiliated with Laravel.

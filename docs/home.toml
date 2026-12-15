@@ -1,0 +1,85 @@
+tagline = "CSS3 selector compiler and HTML/XML DOM crawler for Laravel for Rust."
+lead = "Rust port of symfony/dom-crawler and symfony/css-selector v8.2.1 with bounded HTML5/XML parsing, DTD rejection, XPath 1.0 evaluation, URI resolution, forms, and Laravel TestResponse/HTTP client integration."
+install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler"
+
+[[feature]]
+title = "CSS3/4 to XPath compiler"
+text = "Compiles selectors including :not(), :is(), :where(), :has(), :scope, and HTML pseudo-classes to Symfony-identical XPath 1.0 strings."
+
+[[feature]]
+title = "HTML5 and safe XML parsing"
+text = "Parses HTML5 with html5ever and XML with roxmltree while rejecting DTDs and external entities by default."
+
+[[feature]]
+title = "XPath 1.0 queries and traversal"
+text = "Filter with CSS or relativized XPath, evaluate scalar XPath expressions, and traverse children, siblings, ancestors, and closest matches."
+
+[[feature]]
+title = "Links, images, and RFC 3986 URIs"
+text = "Resolve relative links, images, and form actions against page URLs and HTML <base href> tags."
+
+[[feature]]
+title = "HTML forms and PHP bracket values"
+text = "Handle inputs, textareas, selects, checkboxes, radios, file uploads, disabled fieldsets, and nested foo[bar][] values."
+
+[[feature]]
+title = "Laravel response integration"
+text = "Crawl laravel-rust TestResponse and HTTP client Response objects directly and assert CSS selectors in integration tests."
+
+[[example]]
+title = "Compile CSS selectors to XPath"
+text = "Compile CSS3/4 selectors including :has() to Symfony-identical XPath 1.0 strings."
+lang = "rust"
+code = """
+use laravel_rust_dom_crawler::{CssSelectorConverter, Error};
+
+fn main() -> Result<(), Error> {
+    let converter = CssSelectorConverter::html();
+    let xpath = converter.to_xpath("section:has(> h2) > p.lead")?;
+    println!("{xpath}");
+    Ok(())
+}
+"""
+
+[[example]]
+title = "Crawl HTML, links, and forms"
+text = "Resolve relative links and form submission URIs against the page URL."
+lang = "rust"
+code = """
+use laravel_rust_dom_crawler::{Crawler, Error};
+
+fn main() -> Result<(), Error> {
+    let html = r#"<html><body>
+        <a href="/docs">Docs</a>
+        <form action="/search" method="get">
+            <input name="q" value="rust">
+            <button type="submit">Go</button>
+        </form>
+    </body></html>"#;
+
+    let crawler = Crawler::from_html(html, Some("https://example.com/"), None)?;
+    let docs_url = crawler.select_link("Docs")?.link("get")?.uri()?;
+    let form_url = crawler.select_button("Go")?.form(None, None)?.uri()?;
+    println!("{docs_url} | {form_url}");
+    Ok(())
+}
+"""
+
+[[example]]
+title = "Assert selectors on a Laravel TestResponse"
+text = "Run CSS selector assertions directly against Laravel integration test responses."
+lang = "rust"
+code = """
+use laravel::Application;
+use laravel::testing::MakesHttpRequests;
+use laravel_rust_dom_crawler::TestResponseExt;
+
+async fn test_home(app: Application) {
+    app.get("/")
+        .await
+        .assert_status(200)
+        .assert_selector_exists("main > h1")
+        .assert_selector_text_contains("h1", "Welcome")
+        .assert_selector_count(3, "nav a");
+}
+"""
