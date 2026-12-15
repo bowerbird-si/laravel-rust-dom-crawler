@@ -30,7 +30,7 @@ count = 234
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-15
 
 # ---------------------------------------------------------------------------
@@ -40,56 +40,101 @@ verified = 2026-12-15
 [[ability]]
 id = "css.converter.to_xpath"
 upstream = "CssSelectorConverter::toXPath($cssExpr, $prefix = 'descendant-or-self::')"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-element-custom-prefix",
+  "conformance/fixtures/css_selector.json#css-empty-string",
+]
 
 [[ability]]
 id = "css.selectors.basic"
 upstream = "CSS type, universal, class, ID, selector lists, namespaces, and escape sequences"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-selector-list",
+  "conformance/fixtures/css_selector.json#css-escape-unicode",
+]
 
 [[ability]]
 id = "css.selectors.combinators"
 upstream = "CSS combinators: descendant (' '), child ('>'), direct adjacent ('+'), general sibling ('~')"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-combinator-chain",
+  "conformance/fixtures/css_selector.json#css-combinator-adjacent-nth-child",
+]
 
 [[ability]]
 id = "css.selectors.attributes"
 upstream = "CSS attribute matchers: [attr], =, ~=, |=, ^=, $=, *=, !=, and namespaced attributes"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-attr-includes",
+  "conformance/fixtures/css_selector.json#css-attr-suffix",
+]
 
 [[ability]]
 id = "css.selectors.pseudo_classes"
 upstream = "Structural pseudo-classes: :root, :scope, :first-child, :last-child, :first-of-type, :last-of-type, :only-child, :only-of-type, :empty"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-pseudo-first-child",
+  "conformance/fixtures/css_selector.json#css-pseudo-only-of-type",
+]
 
 [[ability]]
 id = "css.selectors.html_pseudo_classes"
 upstream = "HTML pseudo-classes: :checked, :link, :disabled, :enabled, :selected, :invalid, :hover, :visited"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-html-checked",
+  "conformance/fixtures/css_selector.json#css-html-disabled",
+]
 
 [[ability]]
 id = "css.selectors.functions"
 upstream = "Functional pseudo-classes: :nth-child(), :nth-last-child(), :nth-of-type(), :nth-last-of-type(), :contains(), :lang()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-fn-nth-child-3n-minus-1",
+  "conformance/fixtures/css_selector.json#css-fn-lang-html",
+]
 
 [[ability]]
 id = "css.selectors.negation_and_matching"
 upstream = "Selector list pseudo-classes: :not(), :is(), :where(), :has() (including relative combinators)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "conformance/fixtures/css_selector.json#css-is-combinators",
+  "conformance/fixtures/css_selector.json#css-has-list",
+]
 
 [[ability]]
 id = "css.selectors.errors"
 upstream = "SyntaxErrorException and ExpressionErrorException for invalid or unsupported CSS selectors"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
+  "crates/laravel-rust-dom-crawler-core/tests/security.rs::css_selector_enforces_parts_and_nesting_limits",
+  "conformance/fixtures/css_selector.json#css-err-nested-not",
+]
 
 # ---------------------------------------------------------------------------
 # Crawler construction, loading, and node management
@@ -98,20 +143,33 @@ core = true
 [[ability]]
 id = "crawler.construct_and_uri"
 upstream = "Crawler::__construct(), getUri(), getBaseHref(), clear(), count(), getNode(), iteration"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-uri-and-base-default",
+  "conformance/fixtures/crawler_query.json#crawler-clear",
+]
 
 [[ability]]
 id = "crawler.add_content"
 upstream = "Crawler::add(), addContent(), addHtmlContent(), addXmlContent() with base href and charset detection"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "crates/laravel-rust-dom-crawler-core/tests/security.rs::xml_rejects_doctype_and_external_entities",
+  "conformance/fixtures/crawler_query.json#crawler-base-tag-relative",
+]
 
 [[ability]]
 id = "crawler.add_nodes"
 upstream = "Crawler::addDocument(), addNode(), addNodes(), addNodeList(), deduplication, cross-document rejection"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/security.rs::add_node_deduplicates_and_rejects_cross_document_nodes",
+]
 
 # ---------------------------------------------------------------------------
 # Filtering, XPath evaluation, and namespaces
@@ -120,32 +178,56 @@ core = false
 [[ability]]
 id = "crawler.filter"
 upstream = "Crawler::filter($selector) in HTML and XML modes"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-filter-css-chained",
+  "conformance/fixtures/crawler_query.json#crawler-filter-css-has-and-is",
+]
 
 [[ability]]
 id = "crawler.filter_xpath"
 upstream = "Crawler::filterXPath($xpath) with fake-root relativization"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-filter-xpath-relative",
+  "conformance/fixtures/crawler_query.json#crawler-filter-xpath-parent-axis-empty",
+]
 
 [[ability]]
 id = "crawler.evaluate"
 upstream = "Crawler::evaluate($xpath) returning sub-crawler or scalar values"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-evaluate-nodes",
+  "conformance/fixtures/crawler_query.json#crawler-evaluate-count-scalar",
+]
 
 [[ability]]
 id = "crawler.namespaces"
 upstream = "Crawler::registerNamespace(), setDefaultNamespacePrefix(), automatic namespace discovery"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-xml-multi-namespace-default-prefix",
+  "conformance/fixtures/crawler_query.json#crawler-xml-register-namespace",
+]
 
 [[ability]]
 id = "crawler.xpath_literal"
 upstream = "Crawler::xpathLiteral($s)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_uri_resolver_and_xpath_literal_match_php",
+  "conformance/fixtures/uri_resolver.json#xpath-lit-both-quotes",
+]
 
 # ---------------------------------------------------------------------------
 # Traversal and collection operations
@@ -154,38 +236,66 @@ core = true
 [[ability]]
 id = "crawler.positional"
 upstream = "Crawler::eq(), first(), last(), slice()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-eq-first-last",
+  "conformance/fixtures/crawler_query.json#crawler-slice-negative-offset",
+]
 
 [[ability]]
 id = "crawler.each_and_reduce"
 upstream = "Crawler::each(), reduce()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-reduce",
+]
 
 [[ability]]
 id = "crawler.children"
 upstream = "Crawler::children(?string $selector = null)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-children-all",
+  "conformance/fixtures/crawler_query.json#crawler-children-selector",
+]
 
 [[ability]]
 id = "crawler.siblings"
 upstream = "Crawler::siblings(), nextAll(), previousAll()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-siblings",
+  "conformance/fixtures/crawler_query.json#crawler-previous-all",
+]
 
 [[ability]]
 id = "crawler.ancestors"
 upstream = "Crawler::ancestors()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-ancestors",
+]
 
 [[ability]]
 id = "crawler.matches_and_closest"
 upstream = "Crawler::matches($selector), closest($selector)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-matches-true",
+  "conformance/fixtures/crawler_query.json#crawler-closest-ancestor",
+]
 
 # ---------------------------------------------------------------------------
 # Content and attribute extraction
@@ -194,26 +304,46 @@ core = true
 [[ability]]
 id = "crawler.text"
 upstream = "Crawler::text($default, $normalizeWhitespace), innerText($normalizeWhitespace)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-text-normalized",
+  "conformance/fixtures/crawler_query.json#crawler-inner-text-normalized",
+]
 
 [[ability]]
 id = "crawler.html"
 upstream = "Crawler::html($default), outerHtml()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-html-inner",
+  "conformance/fixtures/crawler_query.json#crawler-outer-html",
+]
 
 [[ability]]
 id = "crawler.attr_and_node_name"
 upstream = "Crawler::attr($attribute, $default), nodeName()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-attr-present",
+  "conformance/fixtures/crawler_query.json#crawler-attr-missing-default",
+]
 
 [[ability]]
 id = "crawler.extract"
 upstream = "Crawler::extract(array $attributes) (_text, _name, attributes)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-extract-single",
+  "conformance/fixtures/crawler_query.json#crawler-extract-multi",
+]
 
 # ---------------------------------------------------------------------------
 # URI resolution, links, and images
@@ -222,20 +352,35 @@ core = true
 [[ability]]
 id = "uri.resolve"
 upstream = "UriResolver::resolve($uri, $baseUri)"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_uri_resolver_and_xpath_literal_match_php",
+  "conformance/fixtures/uri_resolver.json#uri-relative-parent",
+  "conformance/fixtures/uri_resolver.json#uri-protocol-relative",
+]
 
 [[ability]]
 id = "link.select_and_resolve"
 upstream = "Crawler::selectLink(), link(), links(), Link::getUri(), getMethod(), getNode()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-select-link-text",
+  "conformance/fixtures/crawler_query.json#crawler-links-all",
+]
 
 [[ability]]
 id = "image.select_and_resolve"
 upstream = "Crawler::selectImage(), image(), images(), Image::getUri(), getMethod(), getNode()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-select-image",
+  "conformance/fixtures/crawler_query.json#crawler-images-all",
+]
 
 # ---------------------------------------------------------------------------
 # Forms and form fields
@@ -244,32 +389,57 @@ core = true
 [[ability]]
 id = "form.select_and_create"
 upstream = "Crawler::selectButton(), form(), Form::getFormNode(), getName(), getMethod(), getUri()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "conformance/fixtures/crawler_forms.json#form-basic-get-query-merge",
+  "conformance/fixtures/crawler_forms.json#form-button-formaction-formmethod",
+]
 
 [[ability]]
 id = "form.fields.input_and_textarea"
 upstream = "InputFormField, TextareaFormField, FormField::getName(), getValue(), setValue(), hasValue(), isDisabled(), getLabel()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "conformance/fixtures/crawler_forms.json#form-basic-post-and-set-values",
+  "conformance/fixtures/crawler_forms.json#form-disabled-fieldset-first-legend-exception",
+]
 
 [[ability]]
 id = "form.fields.choice"
 upstream = "ChoiceFormField (select, multiple select, checkbox, radio): select(), selectByText(), tick(), untick(), addChoice(), disableValidation()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "conformance/fixtures/crawler_forms.json#form-select-by-text-action",
+  "conformance/fixtures/crawler_forms.json#form-select-multiple-and-disabled-option",
+]
 
 [[ability]]
 id = "form.fields.file"
 upstream = "FileFormField: upload(), setFilePath(), setErrorCode(), Form::getFiles(), getPhpFiles()"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "crates/laravel-rust-dom-crawler-core/tests/security.rs::file_form_field_upload_copies_and_cleans_up_temp_file",
+  "conformance/fixtures/crawler_forms.json#form-file-field-post-and-error-code",
+]
 
 [[ability]]
 id = "form.registry_and_values"
 upstream = "Form::setValues(), getValues(), getPhpValues(), has(), get(), set(), remove(), all(), disableValidation()"
-status = "planned"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "conformance/fixtures/crawler_forms.json#form-nested-brackets-and-php-values",
+  "conformance/fixtures/crawler_forms.json#form-remove-field",
+]
 
 # ---------------------------------------------------------------------------
 # Test constraints
@@ -278,5 +448,10 @@ core = true
 [[ability]]
 id = "constraint.selector_assertions"
 upstream = "Test/Constraint: CrawlerSelectorExists, CrawlerSelectorCount, CrawlerSelectorTextSame, CrawlerSelectorTextContains, CrawlerAnySelectorTextSame, CrawlerAnySelectorTextContains, CrawlerSelectorAttributeValueSame"
-status = "planned"
+status = "covered"
 core = false
+tests = [
+  "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "conformance/fixtures/crawler_query.json#crawler-constraint-exists-true",
+  "conformance/fixtures/crawler_query.json#crawler-constraint-attr-same",
+]
