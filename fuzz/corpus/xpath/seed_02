@@ -1,0 +1,1 @@
+count(//p) + string-length(normalize-space(//div))

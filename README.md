@@ -56,12 +56,12 @@ See the [guide](https://github.com/bowerbird-si/laravel-rust-dom-crawler/blob/ma
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-dom-crawler` | none | — | — | 1.99 |
+| `laravel-rust-dom-crawler` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 | `laravel-rust-dom-crawler-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-15 tests · 234 PHP fixtures (counted by `kit readme`)
+17 tests · 234 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

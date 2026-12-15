@@ -15,6 +15,12 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+laravel-rust.workspace = true
+laravel-rust-dom-crawler-core = { version = "0.1.0", path = "../laravel-rust-dom-crawler-core" }
+
+[dev-dependencies]
+indexmap.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true

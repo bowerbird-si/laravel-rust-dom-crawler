@@ -1,0 +1,47 @@
+[package]
+name = "laravel-rust-dom-crawler-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+laravel-rust-dom-crawler-core = { path = "../crates/laravel-rust-dom-crawler-core" }
+
+[[bin]]
+name = "css_selector"
+path = "fuzz_targets/css_selector.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html_crawler"
+path = "fuzz_targets/html_crawler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xml_crawler"
+path = "fuzz_targets/xml_crawler.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xpath"
+path = "fuzz_targets/xpath.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "uri_resolver"
+path = "fuzz_targets/uri_resolver.rs"
+test = false
+doc = false
+bench = false

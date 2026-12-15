@@ -1,0 +1,1 @@
+<html><head><base href="https://example.com/sub/"></head><body><form action="/go" method="post"><input name="q" value="1"><button type="submit">Go</button></form></body></html>

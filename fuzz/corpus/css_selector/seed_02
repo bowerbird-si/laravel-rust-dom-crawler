@@ -1,0 +1,1 @@
+section:has(> :is(h2, h3)) + p[data-id^="item-"]

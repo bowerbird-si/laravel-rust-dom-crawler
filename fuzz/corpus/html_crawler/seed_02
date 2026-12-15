@@ -1,0 +1,1 @@
+<html><body><template><input name="ignored"></template><turbo-stream><template><input name="kept" value="ok"></template></turbo-stream></body></html>
