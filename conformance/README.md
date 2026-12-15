@@ -1,22 +1,17 @@
-# Conformance
+# PHP conformance fixtures
 
-PHP is the oracle. The pinned PHP project in `php/` runs every case in `cases/` through
-symfony/dom-crawler and writes the results to `fixtures/`. The Rust tests compare the package's
-output with those fixtures.
+This directory holds the PHP oracle for `symfony/dom-crawler` v8.2.1 and `symfony/css-selector` v8.2.1.
 
-```text
-conformance/
-├── cases/       inputs, one case per call or scenario, each with a stable id
-├── php/         the Composer project that pins symfony/dom-crawler v8.2.1
-├── fixtures/    PHP's output, generated and committed, with provenance
-└── generate.sh  the regeneration command named in parity.toml
-```
+## Layout
 
-Regenerate in the pinned image (`[environment] image` in `parity.toml`), then compare:
+- `php/`: Composer project pinning `symfony/dom-crawler` and `symfony/css-selector` at v8.2.1 via `composer.lock`, plus `generate.php`.
+- `cases/`: Input case definitions grouped by area (`css_selector.json`, `uri_resolver.json`, `crawler_query.json`, `crawler_forms.json`).
+- `fixtures/`: Self-contained generated fixtures (inputs plus PHP outputs and provenance headers) synced by follower ports via `kit parity sync`.
 
-```sh
-scripts/kit parity regenerate
-scripts/kit parity check     # fails if the committed fixtures differ from what PHP generates
-```
+## Counting rule
 
-Never edit a fixture by hand. The php-parity skill describes cases, diffs and differences from PHP.
+`[fixtures] count` in `parity.toml` is the total number of entries across the `cases` arrays of every `conformance/fixtures/*.json` file.
+
+## Regeneration
+
+Run `scripts/kit parity regenerate` (which runs `conformance/generate.sh` in the pinned PHP image) or `scripts/kit parity check` to verify committed fixtures match PHP byte for byte.

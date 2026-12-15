@@ -1,0 +1,1023 @@
+{
+    "format_version": 1,
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.5.12",
+        "packages": {
+            "symfony/css-selector": "v8.2.1",
+            "symfony/dom-crawler": "v8.2.1",
+            "symfony/polyfill-ctype": "v1.37.0",
+            "symfony/polyfill-mbstring": "v1.44.1"
+        }
+    },
+    "group": "css_selector",
+    "cases": [
+        {
+            "id": "css-universal",
+            "op": "css_to_xpath",
+            "selector": "*",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*"
+            }
+        },
+        {
+            "id": "css-empty-string",
+            "op": "css_to_xpath",
+            "selector": "",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*"
+            }
+        },
+        {
+            "id": "css-element-simple",
+            "op": "css_to_xpath",
+            "selector": "div",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div"
+            }
+        },
+        {
+            "id": "css-element-uppercase-html",
+            "op": "css_to_xpath",
+            "selector": "DIV",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div"
+            }
+        },
+        {
+            "id": "css-element-uppercase-xml",
+            "op": "css_to_xpath",
+            "selector": "DIV",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::DIV"
+            }
+        },
+        {
+            "id": "css-element-custom-prefix",
+            "op": "css_to_xpath",
+            "selector": "p.lead",
+            "prefix": "",
+            "out": {
+                "ok": true,
+                "xpath": "p[@class and contains(concat(' ', normalize-space(@class), ' '), ' lead ')]"
+            }
+        },
+        {
+            "id": "css-class-simple",
+            "op": "css_to_xpath",
+            "selector": ".card",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[@class and contains(concat(' ', normalize-space(@class), ' '), ' card ')]"
+            }
+        },
+        {
+            "id": "css-element-class",
+            "op": "css_to_xpath",
+            "selector": "div.card",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[@class and contains(concat(' ', normalize-space(@class), ' '), ' card ')]"
+            }
+        },
+        {
+            "id": "css-multi-class",
+            "op": "css_to_xpath",
+            "selector": "div.card.featured",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[(@class and contains(concat(' ', normalize-space(@class), ' '), ' card ')) and (@class and contains(concat(' ', normalize-space(@class), ' '), ' featured '))]"
+            }
+        },
+        {
+            "id": "css-id-simple",
+            "op": "css_to_xpath",
+            "selector": "#main",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[@id = 'main']"
+            }
+        },
+        {
+            "id": "css-element-id",
+            "op": "css_to_xpath",
+            "selector": "section#main",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::section[@id = 'main']"
+            }
+        },
+        {
+            "id": "css-selector-list",
+            "op": "css_to_xpath",
+            "selector": "h1, h2, .subtitle",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h1 | descendant-or-self::h2 | descendant-or-self::*[@class and contains(concat(' ', normalize-space(@class), ' '), ' subtitle ')]"
+            }
+        },
+        {
+            "id": "css-namespace-prefix",
+            "op": "css_to_xpath",
+            "selector": "ns|item",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::ns:item"
+            }
+        },
+        {
+            "id": "css-namespace-star",
+            "op": "css_to_xpath",
+            "selector": "*|item",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::item"
+            }
+        },
+        {
+            "id": "css-err-namespace-empty",
+            "op": "css_to_xpath",
+            "selector": "|item",
+            "html": false,
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Expected selector, but <delimiter \"|\" at 0> found."
+            }
+        },
+        {
+            "id": "css-namespace-wildcard-el",
+            "op": "css_to_xpath",
+            "selector": "ns|*",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[name() = 'ns:*']"
+            }
+        },
+        {
+            "id": "css-escape-colon-id",
+            "op": "css_to_xpath",
+            "selector": "#foo\\:bar",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[@id = 'foo:bar']"
+            }
+        },
+        {
+            "id": "css-escape-unicode",
+            "op": "css_to_xpath",
+            "selector": ".\\31 st",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[@class and contains(concat(' ', normalize-space(@class), ' '), ' 1st ')]"
+            }
+        },
+        {
+            "id": "css-escape-comment",
+            "op": "css_to_xpath",
+            "selector": "div/*comment*/.box",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[@class and contains(concat(' ', normalize-space(@class), ' '), ' box ')]"
+            }
+        },
+        {
+            "id": "css-combinator-descendant",
+            "op": "css_to_xpath",
+            "selector": "article p",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::article/descendant-or-self::*/p"
+            }
+        },
+        {
+            "id": "css-combinator-child",
+            "op": "css_to_xpath",
+            "selector": "ul > li",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::ul/li"
+            }
+        },
+        {
+            "id": "css-combinator-adjacent",
+            "op": "css_to_xpath",
+            "selector": "h2 + p",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h2/following-sibling::*[1]/self::p"
+            }
+        },
+        {
+            "id": "css-combinator-general-sibling",
+            "op": "css_to_xpath",
+            "selector": "h2 ~ p",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h2/following-sibling::p"
+            }
+        },
+        {
+            "id": "css-combinator-chain",
+            "op": "css_to_xpath",
+            "selector": "main > section.news h2 + p ~ a.more",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::main/section[@class and contains(concat(' ', normalize-space(@class), ' '), ' news ')]/descendant-or-self::*/h2/following-sibling::*[1]/self::p/following-sibling::a[@class and contains(concat(' ', normalize-space(@class), ' '), ' more ')]"
+            }
+        },
+        {
+            "id": "css-combinator-adjacent-nth-child",
+            "op": "css_to_xpath",
+            "selector": "li + li:nth-child(2n)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::li/following-sibling::*[1]/self::*[(name() = 'li') and ((count(preceding-sibling::*) + 1) >= 0 and ((count(preceding-sibling::*) + 1)) mod 2 = 0)]"
+            }
+        },
+        {
+            "id": "css-combinator-sibling-first-child",
+            "op": "css_to_xpath",
+            "selector": "h1 ~ p:first-child",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h1/following-sibling::*[(name() = 'p') and (not(preceding-sibling::*[1]))]"
+            }
+        },
+        {
+            "id": "css-attr-exists",
+            "op": "css_to_xpath",
+            "selector": "a[href]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@href]"
+            }
+        },
+        {
+            "id": "css-attr-equals",
+            "op": "css_to_xpath",
+            "selector": "input[type=\"email\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[@type = 'email']"
+            }
+        },
+        {
+            "id": "css-attr-equals-single-quote",
+            "op": "css_to_xpath",
+            "selector": "input[type='text']",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[@type = 'text']"
+            }
+        },
+        {
+            "id": "css-attr-equals-ident",
+            "op": "css_to_xpath",
+            "selector": "input[type=submit]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[@type = 'submit']"
+            }
+        },
+        {
+            "id": "css-attr-equals-number",
+            "op": "css_to_xpath",
+            "selector": "td[colspan=2]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::td[@colspan = '2']"
+            }
+        },
+        {
+            "id": "css-attr-equals-quotes-mix",
+            "op": "css_to_xpath",
+            "selector": "a[title=\"a'b\\\"c\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@title = concat('a', \"'\", 'b\"c')]"
+            }
+        },
+        {
+            "id": "css-attr-includes",
+            "op": "css_to_xpath",
+            "selector": "a[rel~=\"noopener\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@rel and contains(concat(' ', normalize-space(@rel), ' '), ' noopener ')]"
+            }
+        },
+        {
+            "id": "css-attr-includes-empty",
+            "op": "css_to_xpath",
+            "selector": "a[rel~=\"\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-attr-includes-space",
+            "op": "css_to_xpath",
+            "selector": "a[rel~=\"a b\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-attr-dashmatch",
+            "op": "css_to_xpath",
+            "selector": "p[lang|=\"en\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[@lang and (@lang = 'en' or starts-with(@lang, 'en-'))]"
+            }
+        },
+        {
+            "id": "css-attr-prefix",
+            "op": "css_to_xpath",
+            "selector": "a[href^=\"https://\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@href and starts-with(@href, 'https://')]"
+            }
+        },
+        {
+            "id": "css-attr-prefix-empty",
+            "op": "css_to_xpath",
+            "selector": "a[href^=\"\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-attr-suffix",
+            "op": "css_to_xpath",
+            "selector": "a[href$=\".pdf\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@href and substring(@href, string-length(@href) - string-length('.pdf') + 1) = '.pdf']"
+            }
+        },
+        {
+            "id": "css-attr-suffix-empty",
+            "op": "css_to_xpath",
+            "selector": "a[href$=\"\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-attr-substring",
+            "op": "css_to_xpath",
+            "selector": "a[href*=\"example.com\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@href and contains(@href, 'example.com')]"
+            }
+        },
+        {
+            "id": "css-attr-substring-empty",
+            "op": "css_to_xpath",
+            "selector": "a[href*=\"\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-attr-different",
+            "op": "css_to_xpath",
+            "selector": "input[type!=\"hidden\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[not(@type) or @type != 'hidden']"
+            }
+        },
+        {
+            "id": "css-attr-different-empty",
+            "op": "css_to_xpath",
+            "selector": "input[value!=\"\"]",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[@value != '']"
+            }
+        },
+        {
+            "id": "css-attr-namespace",
+            "op": "css_to_xpath",
+            "selector": "a[xlink|href=\"https://example.com\"]",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[@xlink:href = 'https://example.com']"
+            }
+        },
+        {
+            "id": "css-attr-uppercase-html",
+            "op": "css_to_xpath",
+            "selector": "div[DATA-ID=\"1\"]",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[@data-id = '1']"
+            }
+        },
+        {
+            "id": "css-attr-uppercase-xml",
+            "op": "css_to_xpath",
+            "selector": "div[DATA-ID=\"1\"]",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[@DATA-ID = '1']"
+            }
+        },
+        {
+            "id": "css-pseudo-root",
+            "op": "css_to_xpath",
+            "selector": ":root",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[not(parent::*)]"
+            }
+        },
+        {
+            "id": "css-pseudo-scope",
+            "op": "css_to_xpath",
+            "selector": ":scope > p",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[1]/p"
+            }
+        },
+        {
+            "id": "css-pseudo-first-child",
+            "op": "css_to_xpath",
+            "selector": "li:first-child",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() = 1)]"
+            }
+        },
+        {
+            "id": "css-pseudo-last-child",
+            "op": "css_to_xpath",
+            "selector": "li:last-child",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() = last())]"
+            }
+        },
+        {
+            "id": "css-pseudo-first-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:first-of-type",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/p[position() = 1]"
+            }
+        },
+        {
+            "id": "css-pseudo-last-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:last-of-type",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/p[position() = last()]"
+            }
+        },
+        {
+            "id": "css-pseudo-only-child",
+            "op": "css_to_xpath",
+            "selector": "p:only-child",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'p') and (last() = 1)]"
+            }
+        },
+        {
+            "id": "css-pseudo-only-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:only-of-type",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[count(preceding-sibling::p)=0 and count(following-sibling::p)=0]"
+            }
+        },
+        {
+            "id": "css-pseudo-empty",
+            "op": "css_to_xpath",
+            "selector": "div:empty",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[not(*) and not(string-length())]"
+            }
+        },
+        {
+            "id": "css-html-checked",
+            "op": "css_to_xpath",
+            "selector": "input:checked",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[(@selected and name(.) = 'option') or (@checked and (name(.) = 'input' or name(.) = 'command')and (@type = 'checkbox' or @type = 'radio'))]"
+            }
+        },
+        {
+            "id": "css-html-link",
+            "op": "css_to_xpath",
+            "selector": ":link",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[@href and (name(.) = 'a' or name(.) = 'link' or name(.) = 'area')]"
+            }
+        },
+        {
+            "id": "css-html-disabled",
+            "op": "css_to_xpath",
+            "selector": "input:disabled",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[(@disabled and((name(.) = 'input' and @type != 'hidden') or name(.) = 'button' or name(.) = 'select' or name(.) = 'textarea' or name(.) = 'command' or name(.) = 'fieldset' or name(.) = 'optgroup' or name(.) = 'option')) or ((name(.) = 'input' and @type != 'hidden') or name(.) = 'button' or name(.) = 'select' or name(.) = 'textarea' or name(.) = 'fieldset') and count(ancestor::fieldset[@disabled]) > count(ancestor-or-self::legend[not(preceding-sibling::legend)][parent::fieldset[@disabled]])]"
+            }
+        },
+        {
+            "id": "css-html-enabled",
+            "op": "css_to_xpath",
+            "selector": "input:enabled",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[(@href and (name(.) = 'a' or name(.) = 'link' or name(.) = 'area')) or ((name(.) = 'command' or name(.) = 'optgroup') and not(@disabled)) or (((name(.) = 'input' and @type != 'hidden') or name(.) = 'button' or name(.) = 'select' or name(.) = 'textarea' or name(.) = 'keygen' or name(.) = 'fieldset') and not(@disabled or count(ancestor::fieldset[@disabled]) > count(ancestor-or-self::legend[not(preceding-sibling::legend)][parent::fieldset[@disabled]]))) or (name(.) = 'option' and not(@disabled or ancestor::optgroup[@disabled]))]"
+            }
+        },
+        {
+            "id": "css-html-selected",
+            "op": "css_to_xpath",
+            "selector": "option:selected",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::option[(@selected and name(.) = 'option')]"
+            }
+        },
+        {
+            "id": "css-html-invalid",
+            "op": "css_to_xpath",
+            "selector": "input:invalid",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::input[0]"
+            }
+        },
+        {
+            "id": "css-html-hover",
+            "op": "css_to_xpath",
+            "selector": "a:hover",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-html-visited",
+            "op": "css_to_xpath",
+            "selector": "a:visited",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[0]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-odd",
+            "op": "css_to_xpath",
+            "selector": "tr:nth-child(odd)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'tr') and (position() - 1 >= 0 and (position() - 1) mod 2 = 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-even",
+            "op": "css_to_xpath",
+            "selector": "tr:nth-child(even)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'tr') and (position() >= 0 and (position()) mod 2 = 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-int",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(3)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() = 3)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-2n-plus-1",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(2n+1)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() - 1 >= 0 and (position() - 1) mod 2 = 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-neg-n-plus-3",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(-n+3)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() - 3 <= 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-neg-n",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(-n)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (false())]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-n",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(n)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() >= 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-child-3n-minus-1",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(3n-1)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() - -1 >= 0 and (position() - -1) mod 3 = 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-last-child",
+            "op": "css_to_xpath",
+            "selector": "li:nth-last-child(2)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (position() = last() - 1)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-last-child-2n",
+            "op": "css_to_xpath",
+            "selector": "li:nth-last-child(2n)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/*[(name() = 'li') and (last() - position() - -1 >= 0 and (last() - position() - -1) mod 2 = 0)]"
+            }
+        },
+        {
+            "id": "css-fn-nth-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:nth-of-type(2n+1)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/p[position() - 1 >= 0 and (position() - 1) mod 2 = 0]"
+            }
+        },
+        {
+            "id": "css-fn-nth-last-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:nth-last-of-type(2)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*/p[position() = last() - 1]"
+            }
+        },
+        {
+            "id": "css-fn-contains",
+            "op": "css_to_xpath",
+            "selector": "p:contains(\"Hello\")",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[contains(string(.), 'Hello')]"
+            }
+        },
+        {
+            "id": "css-fn-lang-html",
+            "op": "css_to_xpath",
+            "selector": "p:lang(en)",
+            "html": true,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[ancestor-or-self::*[@lang][1][starts-with(concat(translate(@lang, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '-'), 'en-')]]"
+            }
+        },
+        {
+            "id": "css-fn-lang-xml",
+            "op": "css_to_xpath",
+            "selector": "p:lang(en)",
+            "html": false,
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[lang('en')]"
+            }
+        },
+        {
+            "id": "css-not-class",
+            "op": "css_to_xpath",
+            "selector": "div:not(.hidden)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[not(@class and contains(concat(' ', normalize-space(@class), ' '), ' hidden '))]"
+            }
+        },
+        {
+            "id": "css-not-element",
+            "op": "css_to_xpath",
+            "selector": "*:not(script)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[not(name() = 'script')]"
+            }
+        },
+        {
+            "id": "css-not-first-child",
+            "op": "css_to_xpath",
+            "selector": "li:not(:first-child)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::li[not(not(preceding-sibling::*[1]))]"
+            }
+        },
+        {
+            "id": "css-not-first-of-type",
+            "op": "css_to_xpath",
+            "selector": "p:not(:first-of-type)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[not(not(preceding-sibling::p[1]))]"
+            }
+        },
+        {
+            "id": "css-not-star",
+            "op": "css_to_xpath",
+            "selector": "div:not(*)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[0]"
+            }
+        },
+        {
+            "id": "css-is-simple",
+            "op": "css_to_xpath",
+            "selector": ":is(h1, h2, h3)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::*[(name() = 'h1') or (name() = 'h2') or (name() = 'h3')]"
+            }
+        },
+        {
+            "id": "css-is-combinators",
+            "op": "css_to_xpath",
+            "selector": "p:is(article > .body p, section + p)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[((name() = 'p') and (ancestor::*[(@class and contains(concat(' ', normalize-space(@class), ' '), ' body ')) and (parent::*[name() = 'article'])])) or ((name() = 'p') and (preceding-sibling::*[1]/self::*[name() = 'section']))]"
+            }
+        },
+        {
+            "id": "css-is-forgiving-pseudo-el",
+            "op": "css_to_xpath",
+            "selector": "p:is(.a, ::before)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[@class and contains(concat(' ', normalize-space(@class), ' '), ' a ')]"
+            }
+        },
+        {
+            "id": "css-is-all-pseudo-el",
+            "op": "css_to_xpath",
+            "selector": "p:is(::before)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::p[0]"
+            }
+        },
+        {
+            "id": "css-where-simple",
+            "op": "css_to_xpath",
+            "selector": "a:where(.btn, [role=button])",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::a[(@class and contains(concat(' ', normalize-space(@class), ' '), ' btn ')) or (@role = 'button')]"
+            }
+        },
+        {
+            "id": "css-has-descendant",
+            "op": "css_to_xpath",
+            "selector": "div:has(p.alert)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[descendant-or-self::*/p[@class and contains(concat(' ', normalize-space(@class), ' '), ' alert ')][1]]"
+            }
+        },
+        {
+            "id": "css-has-child",
+            "op": "css_to_xpath",
+            "selector": "ul:has(> li.active)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::ul[./li[@class and contains(concat(' ', normalize-space(@class), ' '), ' active ')][1]]"
+            }
+        },
+        {
+            "id": "css-has-adjacent",
+            "op": "css_to_xpath",
+            "selector": "h2:has(+ p)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h2[following-sibling::*[1]/self::p[1]]"
+            }
+        },
+        {
+            "id": "css-has-sibling",
+            "op": "css_to_xpath",
+            "selector": "h2:has(~ footer)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::h2[following-sibling::footer[1]]"
+            }
+        },
+        {
+            "id": "css-has-list",
+            "op": "css_to_xpath",
+            "selector": "section:has(> h2, > h3)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::section[(./h2[1]) or (./h3[1])]"
+            }
+        },
+        {
+            "id": "css-has-scope",
+            "op": "css_to_xpath",
+            "selector": "div:has(:scope > p)",
+            "out": {
+                "ok": true,
+                "xpath": "descendant-or-self::div[self::*/p[1]]"
+            }
+        },
+        {
+            "id": "css-err-pseudo-element",
+            "op": "css_to_xpath",
+            "selector": "p::before",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Pseudo-elements are not supported."
+            }
+        },
+        {
+            "id": "css-err-css21-pseudo-element",
+            "op": "css_to_xpath",
+            "selector": "p:after",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Pseudo-elements are not supported."
+            }
+        },
+        {
+            "id": "css-err-nested-not",
+            "op": "css_to_xpath",
+            "selector": "div:not(:not(.a))",
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Got nested :not()."
+            }
+        },
+        {
+            "id": "css-err-star-first-of-type",
+            "op": "css_to_xpath",
+            "selector": "*:first-of-type",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "\"*:first-of-type\" is not implemented."
+            }
+        },
+        {
+            "id": "css-err-star-nth-of-type",
+            "op": "css_to_xpath",
+            "selector": "*:nth-of-type(2)",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "\"*:nth-of-type()\" is not implemented."
+            }
+        },
+        {
+            "id": "css-err-unknown-pseudo",
+            "op": "css_to_xpath",
+            "selector": "div:unknown-pseudo",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Pseudo-class \"unknown-pseudo\" not supported."
+            }
+        },
+        {
+            "id": "css-err-unknown-function",
+            "op": "css_to_xpath",
+            "selector": "div:unknown-fn(1)",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Function \"unknown-fn\" not supported."
+            }
+        },
+        {
+            "id": "css-err-html-pseudo-in-xml",
+            "op": "css_to_xpath",
+            "selector": "input:checked",
+            "html": false,
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Pseudo-class \"checked\" not supported."
+            }
+        },
+        {
+            "id": "css-err-scope-not-at-start",
+            "op": "css_to_xpath",
+            "selector": "div :scope",
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Got immediate child pseudo-element \":scope\" not at the start of a selector"
+            }
+        },
+        {
+            "id": "css-err-unclosed-bracket",
+            "op": "css_to_xpath",
+            "selector": "a[href=\"https://example.com\"",
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Expected \"]\", but <eof at 28> found."
+            }
+        },
+        {
+            "id": "css-err-trailing-combinator",
+            "op": "css_to_xpath",
+            "selector": "div >",
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Expected selector, but <eof at 5> found."
+            }
+        },
+        {
+            "id": "css-err-invalid-nth-series",
+            "op": "css_to_xpath",
+            "selector": "li:nth-child(\"odd\")",
+            "out": {
+                "ok": false,
+                "error_class": "ExpressionErrorException",
+                "message": "Invalid series: \"<string \"odd\" at 14>\"."
+            }
+        },
+        {
+            "id": "css-err-pseudo-element-in-has",
+            "op": "css_to_xpath",
+            "selector": "div:has(p::after)",
+            "out": {
+                "ok": false,
+                "error_class": "SyntaxErrorException",
+                "message": "Unexpected pseudo-element \"::after\" found inside :has()."
+            }
+        }
+    ]
+}

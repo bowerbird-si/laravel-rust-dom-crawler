@@ -1,0 +1,1534 @@
+{
+    "format_version": 1,
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.5.12",
+        "packages": {
+            "symfony/css-selector": "v8.2.1",
+            "symfony/dom-crawler": "v8.2.1",
+            "symfony/polyfill-ctype": "v1.37.0",
+            "symfony/polyfill-mbstring": "v1.44.1"
+        }
+    },
+    "group": "crawler_query",
+    "cases": [
+        {
+            "id": "crawler-empty-count",
+            "op": "crawler",
+            "content": null,
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-uri-and-base-default",
+            "op": "crawler",
+            "content": "<html><body><p>Hi</p></body></html>",
+            "uri": "https://example.com/articles/1",
+            "inspect": {
+                "op": "base_href"
+            },
+            "out": {
+                "ok": true,
+                "value": "https://example.com/articles/1"
+            }
+        },
+        {
+            "id": "crawler-base-tag-relative",
+            "op": "crawler",
+            "content": "<html><head><base href=\"/sub/\"></head><body><a href=\"page.html\">Go</a></body></html>",
+            "uri": "https://example.com/articles/1",
+            "inspect": {
+                "op": "base_href"
+            },
+            "out": {
+                "ok": true,
+                "value": "https://example.com/sub/"
+            }
+        },
+        {
+            "id": "crawler-base-tag-absolute",
+            "op": "crawler",
+            "content": "<html><head><base href=\"https://cdn.example.com/docs/\"></head><body><p>Doc</p></body></html>",
+            "uri": "https://example.com/",
+            "inspect": {
+                "op": "base_href"
+            },
+            "out": {
+                "ok": true,
+                "value": "https://cdn.example.com/docs/"
+            }
+        },
+        {
+            "id": "crawler-non-html-content-ignored",
+            "op": "crawler",
+            "content": "plain text payload",
+            "content_type": "text/plain",
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-clear",
+            "op": "crawler",
+            "content": "<html><body><p>Hello</p></body></html>",
+            "steps": [
+                {
+                    "op": "clear"
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-filter-css-basic",
+            "op": "crawler",
+            "content": "<html><body><ul class=\"nav\"><li class=\"active\">Home</li><li>Docs</li><li>Blog</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "ul.nav > li"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "Home",
+                    "Docs",
+                    "Blog"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-css-chained",
+            "op": "crawler",
+            "content": "<html><body><div class=\"card\"><p class=\"title\">One</p><p class=\"meta\">Meta</p></div><div class=\"card\"><p class=\"title\">Two</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": ".card"
+                },
+                {
+                    "op": "filter",
+                    "selector": "p.title"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "One",
+                    "Two"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-css-has-and-is",
+            "op": "crawler",
+            "content": "<html><body><section><h2>Alpha</h2><p class=\"lead\">Intro</p></section><section><h3>Beta</h3></section><section><div>Other</div></section></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "section:has(> :is(h2, h3))"
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 2
+            }
+        },
+        {
+            "id": "crawler-filter-css-nth-child",
+            "op": "crawler",
+            "content": "<html><body><ul><li>A</li><li>B</li><li>C</li><li>D</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "ul > li:nth-child(2n)"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "B",
+                    "D"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-xpath-relative",
+            "op": "crawler",
+            "content": "<html><body><div id=\"box\"><span>One</span><p><span>Two</span></p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#box"
+                },
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//span"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "One",
+                    "Two"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-xpath-self-element",
+            "op": "crawler",
+            "content": "<html><body><div class=\"a\">One</div><p class=\"a\">Two</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": ".a"
+                },
+                {
+                    "op": "filter_xpath",
+                    "xpath": "p"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "Two"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-xpath-union",
+            "op": "crawler",
+            "content": "<html><body><h1>Title</h1><h2>Sub</h2><p>Body</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//h1 | //h2"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "Title",
+                    "Sub"
+                ]
+            }
+        },
+        {
+            "id": "crawler-filter-xpath-parent-axis-empty",
+            "op": "crawler",
+            "content": "<html><body><div><p>Inner</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "filter_xpath",
+                    "xpath": "parent::div"
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-evaluate-nodes",
+            "op": "crawler",
+            "content": "<html><body><ul><li>One</li><li>Two</li></ul></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//li"
+            },
+            "out": {
+                "ok": true,
+                "kind": "nodes",
+                "node_names": [
+                    "li",
+                    "li"
+                ],
+                "texts": [
+                    "One",
+                    "Two"
+                ]
+            }
+        },
+        {
+            "id": "crawler-evaluate-count-scalar",
+            "op": "crawler",
+            "content": "<html><body><ul><li>One</li><li>Two</li><li>Three</li></ul></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//li)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    3
+                ]
+            }
+        },
+        {
+            "id": "crawler-evaluate-string-scalar",
+            "op": "crawler",
+            "content": "<html><body><a href=\"https://example.com/x\">Link</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "string(@href)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "https://example.com/x"
+                ]
+            }
+        },
+        {
+            "id": "crawler-evaluate-bool-scalar",
+            "op": "crawler",
+            "content": "<html><body><p class=\"ok\">Yes</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "boolean(//p[@class='ok'])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    true
+                ]
+            }
+        },
+        {
+            "id": "crawler-evaluate-uninitialized-error",
+            "op": "crawler",
+            "content": null,
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//p"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "LogicException",
+                "message": "Cannot evaluate the expression on an uninitialized crawler."
+            }
+        },
+        {
+            "id": "crawler-xml-auto-detect",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><catalog><Item code=\"A1\">Widget</Item><Item code=\"B2\">Gadget</Item></catalog>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "Item"
+                }
+            ],
+            "inspect": {
+                "op": "extract",
+                "attributes": [
+                    "code",
+                    "_text"
+                ]
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    [
+                        "A1",
+                        "Widget"
+                    ],
+                    [
+                        "B2",
+                        "Gadget"
+                    ]
+                ]
+            }
+        },
+        {
+            "id": "crawler-xml-case-sensitive",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><Item>One</Item><item>Two</item></root>",
+            "mode": "xml",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "Item"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "One"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xml-default-ns-stripped",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed xmlns=\"https://example.com/ns/feed\"><entry><title>Release</title></entry></feed>",
+            "mode": "xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//entry/title"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Release"
+            }
+        },
+        {
+            "id": "crawler-xml-multi-namespace-default-prefix",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed xmlns=\"https://example.com/ns/feed\" xmlns:dc=\"https://example.com/ns/dc\"><entry><title>Note</title><dc:creator>Alice</dc:creator></entry></feed>",
+            "mode": "xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//default:entry/dc:creator"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Alice"
+            }
+        },
+        {
+            "id": "crawler-xml-custom-default-prefix",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed xmlns=\"https://example.com/ns/feed\" xmlns:dc=\"https://example.com/ns/dc\"><entry><title>Note</title></entry></feed>",
+            "mode": "xml",
+            "default_namespace_prefix": "atom",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//atom:entry/atom:title"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Note"
+            }
+        },
+        {
+            "id": "crawler-xml-register-namespace",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><feed xmlns=\"https://example.com/ns/feed\" xmlns:dc=\"https://example.com/ns/dc\"><entry><dc:creator>Bob</dc:creator></entry></feed>",
+            "mode": "xml",
+            "namespaces": {
+                "meta": "https://example.com/ns/dc"
+            },
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//meta:creator"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Bob"
+            }
+        },
+        {
+            "id": "crawler-xml-unknown-prefix-error",
+            "op": "crawler",
+            "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root xmlns:a=\"https://example.com/a\"><a:item>1</a:item></root>",
+            "mode": "xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//missing:item"
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "Could not find a namespace for the prefix: \"missing\"."
+            }
+        },
+        {
+            "id": "crawler-eq-first-last",
+            "op": "crawler",
+            "content": "<html><body><ul><li>First</li><li>Second</li><li>Third</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "li"
+                },
+                {
+                    "op": "eq",
+                    "index": 1
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Second"
+            }
+        },
+        {
+            "id": "crawler-eq-out-of-bounds",
+            "op": "crawler",
+            "content": "<html><body><ul><li>Only</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "li"
+                },
+                {
+                    "op": "eq",
+                    "index": 5
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-first",
+            "op": "crawler",
+            "content": "<html><body><p>A</p><p>B</p><p>C</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "first"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "A"
+            }
+        },
+        {
+            "id": "crawler-last",
+            "op": "crawler",
+            "content": "<html><body><p>A</p><p>B</p><p>C</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "last"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "C"
+            }
+        },
+        {
+            "id": "crawler-slice-offset-length",
+            "op": "crawler",
+            "content": "<html><body><p>0</p><p>1</p><p>2</p><p>3</p><p>4</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "slice",
+                    "offset": 1,
+                    "length": 3
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "1",
+                    "2",
+                    "3"
+                ]
+            }
+        },
+        {
+            "id": "crawler-slice-negative-offset",
+            "op": "crawler",
+            "content": "<html><body><p>0</p><p>1</p><p>2</p><p>3</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "slice",
+                    "offset": -2
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "2",
+                    "3"
+                ]
+            }
+        },
+        {
+            "id": "crawler-reduce",
+            "op": "crawler",
+            "content": "<html><body><span data-keep=\"1\">A</span><span>B</span><span data-keep=\"1\">C</span></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "span"
+                },
+                {
+                    "op": "reduce_has_attr",
+                    "attr": "data-keep"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "A",
+                    "C"
+                ]
+            }
+        },
+        {
+            "id": "crawler-children-all",
+            "op": "crawler",
+            "content": "<html><body><div id=\"p\">text<span>One</span><em>Two</em><div><p>Nested</p></div></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#p"
+                },
+                {
+                    "op": "children"
+                }
+            ],
+            "inspect": {
+                "op": "each_node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "span",
+                    "em",
+                    "div"
+                ]
+            }
+        },
+        {
+            "id": "crawler-children-selector",
+            "op": "crawler",
+            "content": "<html><body><div class=\"g\"><span class=\"x\">1</span><div><span class=\"x\">nested</span></div></div><div class=\"g\"><span class=\"x\">2</span></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": ".g"
+                },
+                {
+                    "op": "children",
+                    "selector": "span.x"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "1",
+                    "2"
+                ]
+            }
+        },
+        {
+            "id": "crawler-siblings",
+            "op": "crawler",
+            "content": "<html><body><ul><li>One</li><li id=\"mid\">Two</li><li>Three</li><li>Four</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#mid"
+                },
+                {
+                    "op": "siblings"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "One",
+                    "Three",
+                    "Four"
+                ]
+            }
+        },
+        {
+            "id": "crawler-next-all",
+            "op": "crawler",
+            "content": "<html><body><ul><li>One</li><li id=\"mid\">Two</li><li>Three</li><li>Four</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#mid"
+                },
+                {
+                    "op": "next_all"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "Three",
+                    "Four"
+                ]
+            }
+        },
+        {
+            "id": "crawler-previous-all",
+            "op": "crawler",
+            "content": "<html><body><ul><li>One</li><li>Two</li><li id=\"mid\">Three</li><li>Four</li></ul></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#mid"
+                },
+                {
+                    "op": "previous_all"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "Two",
+                    "One"
+                ]
+            }
+        },
+        {
+            "id": "crawler-ancestors",
+            "op": "crawler",
+            "content": "<html><body><main><article><p id=\"t\">Leaf</p></article></main></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#t"
+                },
+                {
+                    "op": "ancestors"
+                }
+            ],
+            "inspect": {
+                "op": "each_node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "article",
+                    "main",
+                    "body",
+                    "html"
+                ]
+            }
+        },
+        {
+            "id": "crawler-matches-true",
+            "op": "crawler",
+            "content": "<html><body><div class=\"card\"><p class=\"lead active\">Hi</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "matches",
+                "selector": ".card > p.active"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-matches-false",
+            "op": "crawler",
+            "content": "<html><body><div class=\"card\"><p>Hi</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "matches",
+                "selector": "section > p"
+            },
+            "out": {
+                "ok": true,
+                "value": false
+            }
+        },
+        {
+            "id": "crawler-matches-empty",
+            "op": "crawler",
+            "content": "<html><body><p>Hi</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "span"
+                }
+            ],
+            "inspect": {
+                "op": "matches",
+                "selector": "span"
+            },
+            "out": {
+                "ok": true,
+                "value": false
+            }
+        },
+        {
+            "id": "crawler-closest-self",
+            "op": "crawler",
+            "content": "<html><body><div class=\"box\"><p class=\"box\">Self</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "closest",
+                    "selector": ".box"
+                }
+            ],
+            "inspect": {
+                "op": "node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": "p"
+            }
+        },
+        {
+            "id": "crawler-closest-ancestor",
+            "op": "crawler",
+            "content": "<html><body><section id=\"s1\"><div class=\"inner\"><span id=\"leaf\">Hi</span></div></section></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#leaf"
+                },
+                {
+                    "op": "closest",
+                    "selector": "section"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "id"
+            },
+            "out": {
+                "ok": true,
+                "value": "s1"
+            }
+        },
+        {
+            "id": "crawler-closest-none",
+            "op": "crawler",
+            "content": "<html><body><div><span>Hi</span></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "span"
+                },
+                {
+                    "op": "closest",
+                    "selector": "article"
+                }
+            ],
+            "inspect": {
+                "op": "node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": null
+            }
+        },
+        {
+            "id": "crawler-text-normalized",
+            "op": "crawler",
+            "content": "<html><body><p>  Hello \n\t  <span>world</span>  \r\n </p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text",
+                "normalize_whitespace": true
+            },
+            "out": {
+                "ok": true,
+                "value": "Hello world"
+            }
+        },
+        {
+            "id": "crawler-text-raw",
+            "op": "crawler",
+            "content": "<html><body><p>  Hello\n  world  </p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text",
+                "normalize_whitespace": false
+            },
+            "out": {
+                "ok": true,
+                "value": "  Hello\n  world  "
+            }
+        },
+        {
+            "id": "crawler-text-default-empty",
+            "op": "crawler",
+            "content": "<html><body><p>Hi</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "h1"
+                }
+            ],
+            "inspect": {
+                "op": "text",
+                "default": "Fallback"
+            },
+            "out": {
+                "ok": true,
+                "value": "Fallback"
+            }
+        },
+        {
+            "id": "crawler-text-empty-error",
+            "op": "crawler",
+            "content": "<html><body><p>Hi</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "h1"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "The current node list is empty."
+            }
+        },
+        {
+            "id": "crawler-inner-text-normalized",
+            "op": "crawler",
+            "content": "<html><body><p>\n  <span>Ignored</span>  Direct   text  </p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "inner_text",
+                "normalize_whitespace": true
+            },
+            "out": {
+                "ok": true,
+                "value": "Direct text"
+            }
+        },
+        {
+            "id": "crawler-inner-text-raw",
+            "op": "crawler",
+            "content": "<html><body><p>  First  <span>Child</span></p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "inner_text",
+                "normalize_whitespace": false
+            },
+            "out": {
+                "ok": true,
+                "value": "  First  "
+            }
+        },
+        {
+            "id": "crawler-html-inner",
+            "op": "crawler",
+            "content": "<html><body><div id=\"d\"><p>Hello <b>world</b></p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#d"
+                }
+            ],
+            "inspect": {
+                "op": "html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<p>Hello <b>world</b></p>"
+            }
+        },
+        {
+            "id": "crawler-html-default-empty",
+            "op": "crawler",
+            "content": "<html><body><p>Hi</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": ".missing"
+                }
+            ],
+            "inspect": {
+                "op": "html",
+                "default": "<empty>"
+            },
+            "out": {
+                "ok": true,
+                "value": "<empty>"
+            }
+        },
+        {
+            "id": "crawler-outer-html",
+            "op": "crawler",
+            "content": "<html><body><div id=\"d\" class=\"box\"><p>Hi</p></div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#d"
+                }
+            ],
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<div id=\"d\" class=\"box\"><p>Hi</p></div>"
+            }
+        },
+        {
+            "id": "crawler-attr-present",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/docs\" title=\"\">Docs</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "href"
+            },
+            "out": {
+                "ok": true,
+                "value": "/docs"
+            }
+        },
+        {
+            "id": "crawler-attr-empty-string",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/docs\" title=\"\">Docs</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "title",
+                "default": "fallback"
+            },
+            "out": {
+                "ok": true,
+                "value": ""
+            }
+        },
+        {
+            "id": "crawler-attr-missing-default",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/docs\">Docs</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "rel",
+                "default": "none"
+            },
+            "out": {
+                "ok": true,
+                "value": "none"
+            }
+        },
+        {
+            "id": "crawler-attr-missing-null",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/docs\">Docs</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "rel"
+            },
+            "out": {
+                "ok": true,
+                "value": null
+            }
+        },
+        {
+            "id": "crawler-extract-single",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/a\">A</a><a href=\"/b\">B</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "extract",
+                "attributes": [
+                    "href"
+                ]
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "/a",
+                    "/b"
+                ]
+            }
+        },
+        {
+            "id": "crawler-extract-multi",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/a\" class=\"btn\">Alpha</a><a href=\"/b\">Beta</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "extract",
+                "attributes": [
+                    "_name",
+                    "_text",
+                    "href",
+                    "class"
+                ]
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    [
+                        "a",
+                        "Alpha",
+                        "/a",
+                        "btn"
+                    ],
+                    [
+                        "a",
+                        "Beta",
+                        "/b",
+                        ""
+                    ]
+                ]
+            }
+        },
+        {
+            "id": "crawler-select-link-text",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/about\">About Us</a><a href=\"/contact\">Contact</a></body></html>",
+            "uri": "https://example.com/home",
+            "steps": [
+                {
+                    "op": "select_link",
+                    "value": "About Us"
+                }
+            ],
+            "inspect": {
+                "op": "link"
+            },
+            "out": {
+                "ok": true,
+                "value": {
+                    "uri": "https://example.com/about",
+                    "method": "GET",
+                    "node_name": "a"
+                }
+            }
+        },
+        {
+            "id": "crawler-select-link-img-alt",
+            "op": "crawler",
+            "content": "<html><body><a href=\"/logo\"><img src=\"/logo.png\" alt=\"Company Logo\"></a></body></html>",
+            "uri": "https://example.com/",
+            "steps": [
+                {
+                    "op": "select_link",
+                    "value": "Company Logo"
+                }
+            ],
+            "inspect": {
+                "op": "link",
+                "method": "post"
+            },
+            "out": {
+                "ok": true,
+                "value": {
+                    "uri": "https://example.com/logo",
+                    "method": "POST",
+                    "node_name": "a"
+                }
+            }
+        },
+        {
+            "id": "crawler-links-all",
+            "op": "crawler",
+            "content": "<html><head><base href=\"https://example.com/docs/\"></head><body><a href=\"intro\">Intro</a><a href=\"https://example.test/ext\">Ext</a></body></html>",
+            "uri": "https://example.com/",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "links"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    {
+                        "uri": "https://example.com/docs/intro",
+                        "method": "GET",
+                        "node_name": "a"
+                    },
+                    {
+                        "uri": "https://example.test/ext",
+                        "method": "GET",
+                        "node_name": "a"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "crawler-link-invalid-tag-error",
+            "op": "crawler",
+            "content": "<html><body><div href=\"/nope\">Div</div></body></html>",
+            "uri": "https://example.com/",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "div"
+                }
+            ],
+            "inspect": {
+                "op": "link"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "LogicException",
+                "message": "Unable to navigate from a \"div\" tag."
+            }
+        },
+        {
+            "id": "crawler-select-image",
+            "op": "crawler",
+            "content": "<html><body><img src=\"/img/banner.png\" alt=\"Hero Banner\"><img src=\"/img/icon.svg\" alt=\"Icon\"></body></html>",
+            "uri": "https://example.com/page",
+            "steps": [
+                {
+                    "op": "select_image",
+                    "value": "Hero Banner"
+                }
+            ],
+            "inspect": {
+                "op": "image"
+            },
+            "out": {
+                "ok": true,
+                "value": {
+                    "uri": "https://example.com/img/banner.png",
+                    "method": "GET",
+                    "node_name": "img"
+                }
+            }
+        },
+        {
+            "id": "crawler-images-all",
+            "op": "crawler",
+            "content": "<html><body><img src=\"a.png\" alt=\"A\"><img src=\"/b.png\" alt=\"B\"></body></html>",
+            "uri": "https://example.com/gallery/index.html",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "img"
+                }
+            ],
+            "inspect": {
+                "op": "images"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    {
+                        "uri": "https://example.com/gallery/a.png",
+                        "method": "GET",
+                        "node_name": "img"
+                    },
+                    {
+                        "uri": "https://example.com/b.png",
+                        "method": "GET",
+                        "node_name": "img"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "crawler-select-button-variants",
+            "op": "crawler",
+            "content": "<html><body><form><button type=\"submit\">Save Changes</button><input type=\"submit\" value=\"Send Now\"><input type=\"image\" alt=\"Go Icon\" name=\"go\"></form></body></html>",
+            "steps": [
+                {
+                    "op": "select_button",
+                    "value": "Send Now"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "value"
+            },
+            "out": {
+                "ok": true,
+                "value": "Send Now"
+            }
+        },
+        {
+            "id": "crawler-constraint-exists-true",
+            "op": "crawler",
+            "content": "<html><body><h1>Welcome</h1></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "exists",
+                "selector": "h1"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-count-true",
+            "op": "crawler",
+            "content": "<html><body><ul><li>1</li><li>2</li></ul></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "count",
+                "selector": "li",
+                "count": 2
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-text-same",
+            "op": "crawler",
+            "content": "<html><body><h1>  Hello   World  </h1></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "text_same",
+                "selector": "h1",
+                "expected": "Hello World"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-text-contains",
+            "op": "crawler",
+            "content": "<html><body><p>Welcome to Example Site</p></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "text_contains",
+                "selector": "p",
+                "expected": "Example"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-any-text-same",
+            "op": "crawler",
+            "content": "<html><body><li>Alpha</li><li>Beta</li></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "any_text_same",
+                "selector": "li",
+                "expected": "Beta"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-any-text-contains",
+            "op": "crawler",
+            "content": "<html><body><li>First item</li><li>Second item</li></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "any_text_contains",
+                "selector": "li",
+                "expected": "Second"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        },
+        {
+            "id": "crawler-constraint-attr-same",
+            "op": "crawler",
+            "content": "<html><body><a href=\" /docs \">Docs</a></body></html>",
+            "inspect": {
+                "op": "constraint",
+                "kind": "attr_same",
+                "selector": "a",
+                "attribute": "href",
+                "expected": "/docs"
+            },
+            "out": {
+                "ok": true,
+                "value": true
+            }
+        }
+    ]
+}

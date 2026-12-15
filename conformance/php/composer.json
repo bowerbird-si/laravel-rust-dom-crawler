@@ -5,6 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
+        "symfony/css-selector": "v8.2.1",
         "symfony/dom-crawler": "v8.2.1"
     },
     "config": {

@@ -1,0 +1,32 @@
+{
+  "cases": [
+    { "id": "uri-absolute-https", "op": "uri_resolve", "uri": "https://example.com/about", "base_uri": "https://example.test/home" },
+    { "id": "uri-absolute-mailto", "op": "uri_resolve", "uri": "mailto:info@example.com", "base_uri": "https://example.com/" },
+    { "id": "uri-absolute-trim", "op": "uri_resolve", "uri": "  https://example.com/a?x=1#top  ", "base_uri": null },
+    { "id": "uri-empty-with-base", "op": "uri_resolve", "uri": "", "base_uri": "https://example.com/dir/page?q=1#old" },
+    { "id": "uri-fragment-only", "op": "uri_resolve", "uri": "#section-2", "base_uri": "https://example.com/dir/page?q=1#old" },
+    { "id": "uri-query-only", "op": "uri_resolve", "uri": "?page=2&sort=asc", "base_uri": "https://example.com/dir/page?old=1#top" },
+    { "id": "uri-query-and-fragment", "op": "uri_resolve", "uri": "?page=2#results", "base_uri": "https://example.com/dir/page?old=1#top" },
+    { "id": "uri-protocol-relative", "op": "uri_resolve", "uri": "//cdn.example.com/app.js", "base_uri": "https://example.com/page" },
+    { "id": "uri-protocol-relative-http", "op": "uri_resolve", "uri": "//cdn.example.com/app.js", "base_uri": "http://example.com/page" },
+    { "id": "uri-root-relative", "op": "uri_resolve", "uri": "/docs/index.html", "base_uri": "https://example.com/a/b/c?x=1#y" },
+    { "id": "uri-root-relative-dot-segments", "op": "uri_resolve", "uri": "/a/b/../c/./d", "base_uri": "https://example.com/x" },
+    { "id": "uri-root-relative-above-root", "op": "uri_resolve", "uri": "/../../etc/info", "base_uri": "https://example.com/x" },
+    { "id": "uri-relative-sibling", "op": "uri_resolve", "uri": "next.html", "base_uri": "https://example.com/docs/intro.html" },
+    { "id": "uri-relative-dir-trailing-slash", "op": "uri_resolve", "uri": "guide.html", "base_uri": "https://example.com/docs/" },
+    { "id": "uri-relative-parent", "op": "uri_resolve", "uri": "../faq.html", "base_uri": "https://example.com/docs/v1/page.html" },
+    { "id": "uri-relative-trailing-dot", "op": "uri_resolve", "uri": "a/b/.", "base_uri": "https://example.com/root/" },
+    { "id": "uri-relative-trailing-dotdot", "op": "uri_resolve", "uri": "a/b/..", "base_uri": "https://example.com/root/" },
+    { "id": "uri-relative-query-fragment", "op": "uri_resolve", "uri": "items?tag=a#list", "base_uri": "https://example.com/shop/index.html" },
+    { "id": "uri-base-no-path", "op": "uri_resolve", "uri": "contact", "base_uri": "https://example.com" },
+    { "id": "uri-base-with-port", "op": "uri_resolve", "uri": "/api/v1", "base_uri": "https://example.com:8443/app/home" },
+    { "id": "uri-relative-colon-in-query", "op": "uri_resolve", "uri": "search?q=a:b", "base_uri": "https://example.com/dir/index" },
+    { "id": "uri-err-relative-without-base", "op": "uri_resolve", "uri": "/about", "base_uri": null },
+    { "id": "xpath-lit-plain", "op": "xpath_literal", "value": "hello world" },
+    { "id": "xpath-lit-double-quotes", "op": "xpath_literal", "value": "say \"hi\"" },
+    { "id": "xpath-lit-single-quotes", "op": "xpath_literal", "value": "it's ok" },
+    { "id": "xpath-lit-both-quotes", "op": "xpath_literal", "value": "a'b\"c" },
+    { "id": "xpath-lit-multiple-single-and-double", "op": "xpath_literal", "value": "'a'\"b\"'c'" },
+    { "id": "xpath-lit-empty", "op": "xpath_literal", "value": "" }
+  ]
+}

@@ -1,0 +1,836 @@
+{
+    "format_version": 1,
+    "generated_by": {
+        "generator": "conformance/php/generate.php",
+        "php": "8.5.12",
+        "packages": {
+            "symfony/css-selector": "v8.2.1",
+            "symfony/dom-crawler": "v8.2.1",
+            "symfony/polyfill-ctype": "v1.37.0",
+            "symfony/polyfill-mbstring": "v1.44.1"
+        }
+    },
+    "group": "crawler_forms",
+    "cases": [
+        {
+            "id": "form-basic-get-query-merge",
+            "op": "form",
+            "uri": "https://example.com/search?existing=1#top",
+            "html": "<html><body><form name=\"search_form\" action=\"/results?lang=en#hits\" method=\"get\"><input type=\"text\" name=\"q\" value=\"rust\"><input type=\"hidden\" name=\"page\" value=\"2\"><button type=\"submit\" name=\"go\" value=\"1\">Search</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Search"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/results?lang=en&go=1&q=rust&page=2#hits",
+                "method": "GET",
+                "name": "search_form",
+                "values": {
+                    "go": "1",
+                    "q": "rust",
+                    "page": "2"
+                },
+                "php_values": {
+                    "go": "1",
+                    "q": "rust",
+                    "page": "2"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-basic-post-and-set-values",
+            "op": "form",
+            "uri": "https://example.com/contact",
+            "html": "<html><body><form action=\"/submit\" method=\"post\"><label for=\"email\">Email Address</label><input id=\"email\" type=\"email\" name=\"email\" value=\"\"><label>Message<textarea name=\"body\">Initial</textarea></label><button type=\"submit\">Send</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Send"
+            },
+            "actions": [
+                {
+                    "op": "set_values",
+                    "values": {
+                        "email": "alice@example.com",
+                        "body": "Hello there"
+                    }
+                }
+            ],
+            "checks": [
+                {
+                    "key": "email_label",
+                    "op": "label_text",
+                    "name": "email"
+                },
+                {
+                    "key": "body_label",
+                    "op": "label_text",
+                    "name": "body"
+                },
+                {
+                    "key": "has_email",
+                    "op": "has",
+                    "name": "email"
+                },
+                {
+                    "key": "has_missing",
+                    "op": "has",
+                    "name": "nope"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/submit",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "email": "alice@example.com",
+                    "body": "Hello there"
+                },
+                "php_values": {
+                    "email": "alice@example.com",
+                    "body": "Hello there"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "email_label": "Email Address",
+                    "body_label": "MessageInitial",
+                    "has_email": true,
+                    "has_missing": false
+                }
+            }
+        },
+        {
+            "id": "form-button-formaction-formmethod",
+            "op": "form",
+            "uri": "https://example.com/items/1",
+            "html": "<html><body><form action=\"/items/1\" method=\"post\"><input name=\"title\" value=\"Draft\"><button type=\"submit\" formaction=\"/items/1/publish\" formmethod=\"put\">Publish</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Publish"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/items/1/publish",
+                "method": "PUT",
+                "name": "",
+                "values": {
+                    "title": "Draft"
+                },
+                "php_values": {
+                    "title": "Draft"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-html5-external-form-attr",
+            "op": "form",
+            "uri": "https://example.com/edit",
+            "html": "<html><body><form id=\"profile\" action=\"/save\" method=\"post\"><input name=\"inside\" value=\"yes\"><input name=\"other\" value=\"skip\" form=\"other_form\"></form><input name=\"outside\" value=\"linked\" form=\"profile\"><button type=\"submit\" form=\"profile\">Save Profile</button></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save Profile"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/save",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "inside": "yes",
+                    "outside": "linked"
+                },
+                "php_values": {
+                    "inside": "yes",
+                    "outside": "linked"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-image-submit-coordinates",
+            "op": "form",
+            "uri": "https://example.com/map",
+            "html": "<html><body><form action=\"/pick\" method=\"post\"><input type=\"image\" name=\"coord\" alt=\"Pick Point\"></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Pick Point"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/pick",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "coord.x": "0",
+                    "coord.y": "0"
+                },
+                "php_values": {
+                    "coord.x": "0",
+                    "coord.y": "0"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-base-href-empty-vs-relative-action",
+            "op": "form",
+            "uri": "https://example.com/current/page",
+            "html": "<html><head><base href=\"https://example.com/base/\"></head><body><form action=\"\" method=\"post\"><input name=\"a\" value=\"1\"><button type=\"submit\">Empty Action</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Empty Action"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/current/page",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "a": "1"
+                },
+                "php_values": {
+                    "a": "1"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-base-href-relative-action",
+            "op": "form",
+            "uri": "https://example.com/current/page",
+            "html": "<html><head><base href=\"https://example.com/base/\"></head><body><form action=\"save\" method=\"post\"><input name=\"a\" value=\"1\"><button type=\"submit\">Rel Action</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Rel Action"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/base/save",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "a": "1"
+                },
+                "php_values": {
+                    "a": "1"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-select-single-default-and-select-by-text",
+            "op": "form",
+            "uri": "https://example.com/settings",
+            "html": "<html><body><form action=\"/settings\" method=\"post\"><select name=\"country\"><option value=\"be\" disabled>Belgium</option><option value=\"nl\">  The   Netherlands </option><option value=\"de\">Germany</option></select><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "checks": [
+                {
+                    "key": "type",
+                    "op": "field_type",
+                    "name": "country"
+                },
+                {
+                    "key": "multiple",
+                    "op": "is_multiple",
+                    "name": "country"
+                },
+                {
+                    "key": "options",
+                    "op": "available_options",
+                    "name": "country"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/settings",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "country": "nl"
+                },
+                "php_values": {
+                    "country": "nl"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "type": "select",
+                    "multiple": false,
+                    "options": [
+                        "be",
+                        "nl",
+                        "de"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "form-select-by-text-action",
+            "op": "form",
+            "uri": "https://example.com/settings",
+            "html": "<html><body><form action=\"/settings\" method=\"post\"><select name=\"country\"><option value=\"be\">Belgium</option><option value=\"nl\">  The   Netherlands </option><option value=\"de\">Germany</option></select><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "actions": [
+                {
+                    "op": "select_by_text",
+                    "name": "country",
+                    "text": "The Netherlands"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/settings",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "country": "nl"
+                },
+                "php_values": {
+                    "country": "nl"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-select-size-gt-1-no-default",
+            "op": "form",
+            "uri": "https://example.com/pick",
+            "html": "<html><body><form action=\"/pick\" method=\"post\"><select name=\"color\" size=\"3\"><option value=\"red\">Red</option><option value=\"blue\">Blue</option></select><button type=\"submit\">Go</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Go"
+            },
+            "checks": [
+                {
+                    "key": "has_val",
+                    "op": "has_value",
+                    "name": "color"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/pick",
+                "method": "POST",
+                "name": "",
+                "values": {},
+                "php_values": {},
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "has_val": false
+                }
+            }
+        },
+        {
+            "id": "form-select-multiple-and-disabled-option",
+            "op": "form",
+            "uri": "https://example.com/tags",
+            "html": "<html><body><form action=\"/tags\" method=\"post\"><select name=\"tags[]\" multiple><option value=\"a\" selected>Alpha</option><optgroup label=\"Locked\" disabled><option value=\"b\" selected>Beta</option></optgroup><option value=\"c\">Gamma</option></select><button type=\"submit\">Update</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Update"
+            },
+            "actions": [
+                {
+                    "op": "select",
+                    "name": "tags",
+                    "value": [
+                        "a",
+                        "b",
+                        "c"
+                    ]
+                }
+            ],
+            "checks": [
+                {
+                    "key": "multiple",
+                    "op": "is_multiple",
+                    "name": "tags"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/tags",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "tags": [
+                        "a",
+                        "c"
+                    ]
+                },
+                "php_values": {
+                    "tags": [
+                        "a",
+                        "c"
+                    ]
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "multiple": true
+                }
+            }
+        },
+        {
+            "id": "form-checkbox-tick-untick",
+            "op": "form",
+            "uri": "https://example.com/prefs",
+            "html": "<html><body><form action=\"/prefs\" method=\"post\"><input type=\"checkbox\" name=\"newsletter\"><input type=\"checkbox\" name=\"terms\" value=\"accepted\" checked><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "actions": [
+                {
+                    "op": "tick",
+                    "name": "newsletter"
+                },
+                {
+                    "op": "untick",
+                    "name": "terms"
+                }
+            ],
+            "checks": [
+                {
+                    "key": "nl_has",
+                    "op": "has_value",
+                    "name": "newsletter"
+                },
+                {
+                    "key": "terms_has",
+                    "op": "has_value",
+                    "name": "terms"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/prefs",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "newsletter": "on"
+                },
+                "php_values": {
+                    "newsletter": "on"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "nl_has": true,
+                    "terms_has": false
+                }
+            }
+        },
+        {
+            "id": "form-radio-group-and-disabled",
+            "op": "form",
+            "uri": "https://example.com/plan",
+            "html": "<html><body><form action=\"/plan\" method=\"post\"><input type=\"radio\" name=\"tier\" value=\"free\"><input type=\"radio\" name=\"tier\" value=\"pro\" checked><input type=\"radio\" name=\"tier\" value=\"legacy\" disabled><button type=\"submit\">Choose</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Choose"
+            },
+            "actions": [
+                {
+                    "op": "select",
+                    "name": "tier",
+                    "value": "free"
+                }
+            ],
+            "checks": [
+                {
+                    "key": "tier_type",
+                    "op": "field_type",
+                    "name": "tier"
+                },
+                {
+                    "key": "tier_disabled",
+                    "op": "is_disabled",
+                    "name": "tier"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/plan",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "tier": "free"
+                },
+                "php_values": {
+                    "tier": "free"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "tier_type": "radio",
+                    "tier_disabled": false
+                }
+            }
+        },
+        {
+            "id": "form-disable-validation",
+            "op": "form",
+            "uri": "https://example.com/custom",
+            "html": "<html><body><form action=\"/custom\" method=\"post\"><select name=\"role\"><option value=\"user\">User</option></select><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "actions": [
+                {
+                    "op": "disable_validation"
+                },
+                {
+                    "op": "select",
+                    "name": "role",
+                    "value": "custom_value"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/custom",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "role": "custom_value"
+                },
+                "php_values": {
+                    "role": "custom_value"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-invalid-choice-error",
+            "op": "form",
+            "uri": "https://example.com/custom",
+            "html": "<html><body><form action=\"/custom\" method=\"post\"><select name=\"role\"><option value=\"user\">User</option></select><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "actions": [
+                {
+                    "op": "select",
+                    "name": "role",
+                    "value": "not_an_option"
+                }
+            ],
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "Input \"role\" cannot take \"not_an_option\" as a value (possible values: \"user\")."
+            }
+        },
+        {
+            "id": "form-disabled-fieldset-first-legend-exception",
+            "op": "form",
+            "uri": "https://example.com/fieldset",
+            "html": "<html><body><form action=\"/fieldset\" method=\"post\"><fieldset disabled><legend><input name=\"legend_first\" value=\"enabled\"></legend><legend><input name=\"legend_second\" value=\"disabled\"></legend><input name=\"inside_fs\" value=\"disabled\"></fieldset><input name=\"outside_fs\" value=\"enabled\"><button type=\"submit\">Go</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Go"
+            },
+            "checks": [
+                {
+                    "key": "first_disabled",
+                    "op": "is_disabled",
+                    "name": "legend_first"
+                },
+                {
+                    "key": "second_disabled",
+                    "op": "is_disabled",
+                    "name": "legend_second"
+                },
+                {
+                    "key": "inside_disabled",
+                    "op": "is_disabled",
+                    "name": "inside_fs"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/fieldset",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "legend_first": "enabled",
+                    "outside_fs": "enabled"
+                },
+                "php_values": {
+                    "legend_first": "enabled",
+                    "outside_fs": "enabled"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "first_disabled": false,
+                    "second_disabled": true,
+                    "inside_disabled": true
+                }
+            }
+        },
+        {
+            "id": "form-template-ignored-vs-turbo-stream",
+            "op": "form",
+            "uri": "https://example.com/tpl",
+            "html": "<html><body><form action=\"/tpl\" method=\"post\"><input name=\"real\" value=\"1\"><template><input name=\"tpl_field\" value=\"2\"></template><turbo-stream action=\"append\"><template><input name=\"turbo_field\" value=\"3\"></template></turbo-stream><button type=\"submit\">Go</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Go"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/tpl",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "real": "1",
+                    "turbo_field": "3"
+                },
+                "php_values": {
+                    "real": "1",
+                    "turbo_field": "3"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-nested-brackets-and-php-values",
+            "op": "form",
+            "uri": "https://example.com/nested",
+            "html": "<html><body><form action=\"/nested\" method=\"post\"><input name=\"user[name]\" value=\"Jane Van Placeholder\"><input name=\"user[roles][]\" value=\"editor\"><input name=\"user[roles][]\" value=\"reviewer\"><input name=\"user[meta][active]\" value=\"1\"><button type=\"submit\">Save</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Save"
+            },
+            "actions": [
+                {
+                    "op": "set_values",
+                    "values": {
+                        "user": {
+                            "name": "Alice",
+                            "meta": {
+                                "active": "0"
+                            }
+                        }
+                    }
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/nested",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "user[name]": "Alice",
+                    "user[roles][0]": "editor",
+                    "user[roles][1]": "reviewer",
+                    "user[meta][active]": "0"
+                },
+                "php_values": {
+                    "user": {
+                        "name": "Alice",
+                        "roles": [
+                            "editor",
+                            "reviewer"
+                        ],
+                        "meta": {
+                            "active": "0"
+                        }
+                    }
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-remove-field",
+            "op": "form",
+            "uri": "https://example.com/remove",
+            "html": "<html><body><form action=\"/remove\" method=\"post\"><input name=\"keep\" value=\"1\"><input name=\"drop\" value=\"2\"><button type=\"submit\">Go</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Go"
+            },
+            "actions": [
+                {
+                    "op": "remove",
+                    "name": "drop"
+                }
+            ],
+            "checks": [
+                {
+                    "key": "has_drop",
+                    "op": "has",
+                    "name": "drop"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/remove",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "keep": "1"
+                },
+                "php_values": {
+                    "keep": "1"
+                },
+                "files": {},
+                "php_files": {},
+                "checks": {
+                    "has_drop": false
+                }
+            }
+        },
+        {
+            "id": "form-file-field-post-and-error-code",
+            "op": "form",
+            "uri": "https://example.com/upload",
+            "html": "<html><body><form action=\"/upload\" method=\"post\"><input type=\"file\" name=\"doc[main]\"><input type=\"file\" name=\"doc[extra]\"><button type=\"submit\">Upload</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Upload"
+            },
+            "actions": [
+                {
+                    "op": "set_file_error",
+                    "name": "doc[main]",
+                    "code": 2
+                },
+                {
+                    "op": "set_file_path",
+                    "name": "doc[extra]",
+                    "path": "/tmp/example-upload.txt"
+                }
+            ],
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/upload",
+                "method": "POST",
+                "name": "",
+                "values": {},
+                "php_values": {},
+                "files": {
+                    "doc[main]": {
+                        "name": "",
+                        "type": "",
+                        "tmp_name": "",
+                        "error": 2,
+                        "size": 0
+                    },
+                    "doc[extra]": "/tmp/example-upload.txt"
+                },
+                "php_files": {
+                    "doc": {
+                        "main": {
+                            "name": "",
+                            "type": "",
+                            "tmp_name": "",
+                            "error": 2,
+                            "size": 0
+                        },
+                        "extra": "/tmp/example-upload.txt"
+                    }
+                }
+            }
+        },
+        {
+            "id": "form-file-field-get-returns-empty",
+            "op": "form",
+            "uri": "https://example.com/upload",
+            "html": "<html><body><form action=\"/upload\" method=\"get\"><input type=\"file\" name=\"avatar\"><button type=\"submit\">Upload</button></form></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Upload"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/upload",
+                "method": "GET",
+                "name": "",
+                "values": {},
+                "php_values": {},
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-direct-form-element",
+            "op": "form",
+            "uri": "https://example.com/login",
+            "html": "<html><body><form id=\"login\" action=\"/login\" method=\"post\"><input name=\"username\" value=\"alice\"><input type=\"submit\" name=\"btn\" value=\"Sign In\"></form></body></html>",
+            "select": {
+                "by": "css",
+                "selector": "#login"
+            },
+            "method": "patch",
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/login",
+                "method": "PATCH",
+                "name": "",
+                "values": {
+                    "username": "alice"
+                },
+                "php_values": {
+                    "username": "alice"
+                },
+                "files": {},
+                "php_files": {}
+            }
+        },
+        {
+            "id": "form-err-non-form-node",
+            "op": "form",
+            "uri": "https://example.com/",
+            "html": "<html><body><div id=\"notform\">Hello</div></body></html>",
+            "select": {
+                "by": "css",
+                "selector": "#notform"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "LogicException",
+                "message": "Unable to submit on a \"div\" tag."
+            }
+        },
+        {
+            "id": "form-err-button-without-form",
+            "op": "form",
+            "uri": "https://example.com/",
+            "html": "<html><body><button type=\"submit\">Orphan</button></body></html>",
+            "select": {
+                "by": "button",
+                "value": "Orphan"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "LogicException",
+                "message": "The selected node does not have a form ancestor."
+            }
+        }
+    ]
+}
