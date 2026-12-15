@@ -1,8 +1,8 @@
 //! Rust port of `symfony/dom-crawler` v8.2.1 and `symfony/css-selector` v8.2.1 for Laravel for Rust.
 //!
 //! Re-exports the framework-free [`laravel_rust_dom_crawler_core`] API and adds extension traits
-//! for crawling [`laravel_rust::testing::TestResponse`] and
-//! [`laravel_rust::http::client::Response`] directly.
+//! for crawling [`laravel::testing::TestResponse`] and
+//! [`laravel::http::client::Response`] directly.
 //!
 //! Community package, not affiliated with Laravel.
 //!
@@ -25,8 +25,8 @@
 //! # Ok::<(), laravel_rust_dom_crawler::Error>(())
 //! ```
 
-use laravel_rust::http::client::Response as HttpResponse;
-use laravel_rust::testing::TestResponse;
+use laravel::http::client::Response as HttpResponse;
+use laravel::testing::TestResponse;
 
 pub use laravel_rust_dom_crawler_core as core;
 pub use laravel_rust_dom_crawler_core::*;

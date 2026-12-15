@@ -19,7 +19,7 @@ fn main() -> Result<(), Error> {
               <a href="/guides/getting-started">Read the guide</a>
             </article>
             <form action="/subscribe" method="post">
-              <input type="email" name="email" value="">
+              <input type="text" name="topic" value="">
               <input type="checkbox" name="updates" value="yes">
               <button type="submit">Subscribe</button>
             </form>
@@ -37,7 +37,7 @@ fn main() -> Result<(), Error> {
 
     // 4. Populate and inspect an HTML form
     let mut form = crawler.select_button("Subscribe")?.form(None, None)?;
-    form.set_field("email", "reader@example.com")?;
+    form.set_field("topic", "releases")?;
     if let Some(checkbox) = form.get_field_mut("updates")?.as_choice_mut() {
         checkbox.tick()?;
     }

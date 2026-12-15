@@ -2,11 +2,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use laravel_rust::Application;
-use laravel_rust::config::Env;
-use laravel_rust::http::{Html, client};
-use laravel_rust::routing::Router;
-use laravel_rust::testing::MakesHttpRequests;
+use laravel::Application;
+use laravel::axum::response::Html;
+use laravel::config::Env;
+use laravel::http::client;
+use laravel::routing::Router;
+use laravel::testing::MakesHttpRequests;
 use laravel_rust_dom_crawler::{Error, FieldValue, HttpResponseExt, Limits, TestResponseExt};
 
 async fn articles_page() -> Html<&'static str> {
@@ -35,10 +36,14 @@ fn web(route: &mut Router) {
     route.get("/articles", articles_page);
 }
 
+fn test_env() -> Env {
+    Env::from_iter([("APP_KEY", "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")])
+}
+
 #[tokio::test]
 async fn test_response_ext_crawls_and_asserts_selectors() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .replace_env(test_env())
         .with_routing(|routing, _| {
             routing.web(web);
         })
@@ -71,7 +76,7 @@ async fn test_response_ext_crawls_and_asserts_selectors() {
 #[tokio::test]
 async fn test_response_ext_respects_custom_limits() {
     let app = Application::configure()
-        .replace_env(Env::default())
+        .replace_env(test_env())
         .with_routing(|routing, _| {
             routing.web(web);
         })
@@ -95,24 +100,29 @@ async fn test_response_ext_respects_custom_limits() {
 
 #[tokio::test]
 async fn http_response_ext_crawls_fake_http_client_response() {
-    let _guard = client::fake().respond_with(
-        "https://example.com/docs/intro",
-        client::FakeResponse::ok()
-            .header("content-type", "text/html; charset=utf-8")
-            .body("<html><body><h1>Docs</h1><a href=\"next.html\">Next</a></body></html>"),
-    );
+    let app = Application::configure().replace_env(Env::default()).create();
 
-    let response = client::get("https://example.com/docs/intro").await.unwrap();
-    let crawler = response.crawler().unwrap();
-    assert_eq!(crawler.filter("h1").unwrap().text(true).unwrap(), "Docs");
-    assert_eq!(
-        crawler
-            .select_link("Next")
-            .unwrap()
-            .link("get")
-            .unwrap()
-            .uri()
-            .unwrap(),
-        "https://example.com/docs/next.html"
-    );
+    app.scope(async || {
+        let _guard = client::fake().with(
+            "example.com/docs/*",
+            client::response()
+                .header("content-type", "text/html; charset=utf-8")
+                .body("<html><body><h1>Docs</h1><a href=\"next.html\">Next</a></body></html>"),
+        );
+
+        let response = client::get("https://example.com/docs/intro").await.unwrap();
+        let crawler = response.crawler().unwrap();
+        assert_eq!(crawler.filter("h1").unwrap().text(true).unwrap(), "Docs");
+        assert_eq!(
+            crawler
+                .select_link("Next")
+                .unwrap()
+                .link("get")
+                .unwrap()
+                .uri()
+                .unwrap(),
+            "https://example.com/docs/next.html"
+        );
+    })
+    .await;
 }
