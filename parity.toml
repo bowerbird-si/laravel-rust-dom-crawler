@@ -1,0 +1,280 @@
+# The PHP parity contract for this port. Format: the kit's parity/README.md.
+# Validate with `scripts/kit parity validate`; the README's parity table is generated from it.
+schema = 1
+
+[upstream]
+package = "symfony/dom-crawler"
+version = "8.2.1"
+commit = "f6bcf79d1ff209b66faeadbb2d7f16f47a4e8616"
+license = "MIT"
+url = "https://github.com/symfony/dom-crawler"
+
+[environment]
+# The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
+image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cbadecf3fdcea15e445b9d86e0f2fc8ab07ed17686de"
+php = "8.5"
+
+[environment.packages]
+"symfony/css-selector" = "v8.2.1"
+"symfony/dom-crawler" = "v8.2.1"
+
+[regenerate]
+setup = "install-php-extensions @composer >/dev/null"
+command = "conformance/generate.sh"
+outputs = ["conformance/fixtures"]
+
+[fixtures]
+count = 0
+source = "self"
+
+[parity]
+level = "partial"
+verified = 2026-12-15
+
+# ---------------------------------------------------------------------------
+# CSS3 selector to XPath compilation (symfony/css-selector v8.2.1)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "css.converter.to_xpath"
+upstream = "CssSelectorConverter::toXPath($cssExpr, $prefix = 'descendant-or-self::')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.basic"
+upstream = "CSS type, universal, class, ID, selector lists, namespaces, and escape sequences"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.combinators"
+upstream = "CSS combinators: descendant (' '), child ('>'), direct adjacent ('+'), general sibling ('~')"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.attributes"
+upstream = "CSS attribute matchers: [attr], =, ~=, |=, ^=, $=, *=, !=, and namespaced attributes"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.pseudo_classes"
+upstream = "Structural pseudo-classes: :root, :scope, :first-child, :last-child, :first-of-type, :last-of-type, :only-child, :only-of-type, :empty"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.html_pseudo_classes"
+upstream = "HTML pseudo-classes: :checked, :link, :disabled, :enabled, :selected, :invalid, :hover, :visited"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.functions"
+upstream = "Functional pseudo-classes: :nth-child(), :nth-last-child(), :nth-of-type(), :nth-last-of-type(), :contains(), :lang()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.negation_and_matching"
+upstream = "Selector list pseudo-classes: :not(), :is(), :where(), :has() (including relative combinators)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "css.selectors.errors"
+upstream = "SyntaxErrorException and ExpressionErrorException for invalid or unsupported CSS selectors"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Crawler construction, loading, and node management
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "crawler.construct_and_uri"
+upstream = "Crawler::__construct(), getUri(), getBaseHref(), clear(), count(), getNode(), iteration"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.add_content"
+upstream = "Crawler::add(), addContent(), addHtmlContent(), addXmlContent() with base href and charset detection"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.add_nodes"
+upstream = "Crawler::addDocument(), addNode(), addNodes(), addNodeList(), deduplication, cross-document rejection"
+status = "planned"
+core = false
+
+# ---------------------------------------------------------------------------
+# Filtering, XPath evaluation, and namespaces
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "crawler.filter"
+upstream = "Crawler::filter($selector) in HTML and XML modes"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.filter_xpath"
+upstream = "Crawler::filterXPath($xpath) with fake-root relativization"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.evaluate"
+upstream = "Crawler::evaluate($xpath) returning sub-crawler or scalar values"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.namespaces"
+upstream = "Crawler::registerNamespace(), setDefaultNamespacePrefix(), automatic namespace discovery"
+status = "planned"
+core = false
+
+[[ability]]
+id = "crawler.xpath_literal"
+upstream = "Crawler::xpathLiteral($s)"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Traversal and collection operations
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "crawler.positional"
+upstream = "Crawler::eq(), first(), last(), slice()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.each_and_reduce"
+upstream = "Crawler::each(), reduce()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.children"
+upstream = "Crawler::children(?string $selector = null)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.siblings"
+upstream = "Crawler::siblings(), nextAll(), previousAll()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.ancestors"
+upstream = "Crawler::ancestors()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.matches_and_closest"
+upstream = "Crawler::matches($selector), closest($selector)"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Content and attribute extraction
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "crawler.text"
+upstream = "Crawler::text($default, $normalizeWhitespace), innerText($normalizeWhitespace)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.html"
+upstream = "Crawler::html($default), outerHtml()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.attr_and_node_name"
+upstream = "Crawler::attr($attribute, $default), nodeName()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "crawler.extract"
+upstream = "Crawler::extract(array $attributes) (_text, _name, attributes)"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# URI resolution, links, and images
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "uri.resolve"
+upstream = "UriResolver::resolve($uri, $baseUri)"
+status = "planned"
+core = true
+
+[[ability]]
+id = "link.select_and_resolve"
+upstream = "Crawler::selectLink(), link(), links(), Link::getUri(), getMethod(), getNode()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "image.select_and_resolve"
+upstream = "Crawler::selectImage(), image(), images(), Image::getUri(), getMethod(), getNode()"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Forms and form fields
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "form.select_and_create"
+upstream = "Crawler::selectButton(), form(), Form::getFormNode(), getName(), getMethod(), getUri()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "form.fields.input_and_textarea"
+upstream = "InputFormField, TextareaFormField, FormField::getName(), getValue(), setValue(), hasValue(), isDisabled(), getLabel()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "form.fields.choice"
+upstream = "ChoiceFormField (select, multiple select, checkbox, radio): select(), selectByText(), tick(), untick(), addChoice(), disableValidation()"
+status = "planned"
+core = true
+
+[[ability]]
+id = "form.fields.file"
+upstream = "FileFormField: upload(), setFilePath(), setErrorCode(), Form::getFiles(), getPhpFiles()"
+status = "planned"
+core = false
+
+[[ability]]
+id = "form.registry_and_values"
+upstream = "Form::setValues(), getValues(), getPhpValues(), has(), get(), set(), remove(), all(), disableValidation()"
+status = "planned"
+core = true
+
+# ---------------------------------------------------------------------------
+# Test constraints
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "constraint.selector_assertions"
+upstream = "Test/Constraint: CrawlerSelectorExists, CrawlerSelectorCount, CrawlerSelectorTextSame, CrawlerSelectorTextContains, CrawlerAnySelectorTextSame, CrawlerAnySelectorTextContains, CrawlerSelectorAttributeValueSame"
+status = "planned"
+core = false

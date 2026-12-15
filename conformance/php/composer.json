@@ -1,0 +1,13 @@
+{
+    "name": "bowerbird-si/laravel-rust-dom-crawler-conformance",
+    "description": "The PHP oracle for laravel-rust-dom-crawler's conformance fixtures.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "symfony/dom-crawler": "v8.2.1"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
