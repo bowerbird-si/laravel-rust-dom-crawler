@@ -1,18 +1,22 @@
 //! HTML form representation matching `Symfony\Component\DomCrawler\Form` (v8.2.1, MIT).
 
 pub(crate) mod field;
+pub(crate) mod php_array;
+pub(crate) mod php_string;
 pub(crate) mod registry;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
 
 use crate::dom::{Document, NodeId, NodeKind};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, not_an_element};
 use crate::form::field::{
     ChoiceFormField, FieldValue, FileFormField, FormField, InputFormField, TextareaFormField,
 };
-use crate::form::registry::{FormFieldEntry, FormFieldRegistry, FormInputValue, split_segments};
+use crate::form::php_array::{self as php, PhpArray, PhpKey};
+use crate::form::registry::{FormFieldEntry, FormFieldRegistry, FormInputValue};
 use crate::uri::{UriResolver, validate_element_base_uri};
 
 pub use field::{ChoiceInput, ChoiceType, UploadedFile, upload_error};
@@ -26,6 +30,9 @@ pub enum PhpValue {
     String(String),
     /// Integer value (used for `size` and `error` inside `getPhpFiles()`).
     Int(i64),
+    /// PHP's `false`, which `getPhpValues()` gives a field whose name `parse_str()` registers
+    /// nothing under, such as `[foo]`.
+    Bool(bool),
     /// Sequential list (0..N dense integer keys in PHP).
     List(Vec<PhpValue>),
     /// Associative map preserving insertion order.
@@ -69,7 +76,7 @@ impl Form {
 
         // Validate base URI against raw action before adjusting current_uri for <base href>.
         let raw_uri = raw_form_uri(&doc, form_node, button_node);
-        validate_element_base_uri(&raw_uri, current_uri.as_deref(), "Form")?;
+        validate_element_base_uri(&raw_uri, current_uri.as_deref())?;
 
         let mut form = Self {
             doc: Arc::clone(&doc),
@@ -149,30 +156,35 @@ impl Form {
 
         let method = self.method();
         if !matches!(method.as_str(), "POST" | "PUT" | "DELETE" | "PATCH") {
-            let (before_frag, fragment) = match uri.find('#') {
-                Some(pos) => (&uri[..pos], &uri[pos..]),
-                None => (uri.as_str(), ""),
-            };
-            let (base, existing_query) = match before_frag.find('?') {
-                Some(pos) => (&before_frag[..pos], Some(&before_frag[pos + 1..])),
-                None => (before_frag, None),
-            };
+            let end = uri.find(['?', '#']).unwrap_or(uri.len());
+            let base = &uri[..end];
+            let fragment_at = uri.find('#');
+            let fragment = fragment_at.map_or("", |at| &uri[at..]);
 
-            let mut merged: IndexMap<String, FieldValue> = IndexMap::new();
-            if let Some(q) = existing_query {
-                for (k, v) in parse_query_pairs(q) {
-                    merged.insert(k, FieldValue::String(v));
+            // `parse_url($uri, PHP_URL_QUERY)`, where PHP writes `_` for a control character.
+            let query = uri[end..]
+                .strip_prefix('?')
+                .map(|_| &uri[end + 1..fragment_at.unwrap_or(uri.len())]);
+            let current = match query {
+                Some(query) if !query.is_empty() && query != "0" => {
+                    let bytes: Vec<u8> = query
+                        .bytes()
+                        .map(|byte| if byte < 0x20 || byte == 0x7F { b'_' } else { byte })
+                        .collect();
+                    php::parse_str(&String::from_utf8_lossy(&bytes), self.doc.limits().max_input_vars)
                 }
-            }
-            for (k, v) in self.values() {
-                merged.insert(k, v);
+                _ => PhpArray::new(),
+            };
+            let mut values = PhpArray::new();
+            for (name, value) in self.values() {
+                values.set(PhpKey::new(&name), submitted_value(&value));
             }
 
-            let qs = build_query_string(&merged);
-            uri = if qs.is_empty() {
+            let query = php::http_build_query(&php::array_merge(&current, &values));
+            uri = if query.is_empty() {
                 format!("{base}{fragment}")
             } else {
-                format!("{base}?{qs}{fragment}")
+                format!("{base}?{query}{fragment}")
             };
         }
 
@@ -251,16 +263,33 @@ impl Form {
 
     /// Expands bracket-notation field values (`foo[bar][]`) into nested [`PhpValue`] maps/lists,
     /// matching PHP's `Form::getPhpValues()`.
+    ///
+    /// A field whose value is an empty list, such as a `<select multiple>` without a selected
+    /// option, is left out, as in PHP. The keys are the names: where integer keys make PHP's
+    /// array a list, as for fields named `0[]`, they stay strings (`"0"`, `"1"`).
     #[must_use]
     pub fn php_values(&self) -> IndexMap<String, PhpValue> {
-        expand_php_map(&self.values(), false, self.doc.limits().max_form_field_depth)
+        let max_input_vars = self.doc.limits().max_input_vars;
+        expand_php(
+            self.values()
+                .iter()
+                .map(|(name, value)| (name, submitted_value(value))),
+            false,
+            max_input_vars,
+        )
     }
 
     /// Expands bracket-notation file field values into nested [`PhpValue`] maps/lists, matching
-    /// PHP's `Form::getPhpFiles()`.
+    /// PHP's `Form::getPhpFiles()`, with integer `error` and `size`. As with [`Self::php_values`],
+    /// the keys stay strings where integer keys make PHP's array a list.
     #[must_use]
     pub fn php_files(&self) -> IndexMap<String, PhpValue> {
-        expand_php_map(&self.files(), true, self.doc.limits().max_form_field_depth)
+        let max_input_vars = self.doc.limits().max_input_vars;
+        expand_php(
+            self.files().iter().map(|(name, value)| (name, file_value(value))),
+            true,
+            max_input_vars,
+        )
     }
 
     /// Returns whether a field (or compound field group) with `name` exists.
@@ -273,9 +302,15 @@ impl Form {
 
     /// Removes a field (or compound field group) by `name`.
     ///
-    /// Mirrors `Form::remove($name)`.
-    pub fn remove(&mut self, name: &str) {
-        self.fields.remove(name);
+    /// Mirrors `Form::remove($name)`: a name that reaches nothing removes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::FieldAsArray`] where PHP stops with a fatal `Error`: the last segment of
+    /// `name` lies under a field, as in `a[b][c]` when `a[b]` is a field. Returns
+    /// [`Error::LimitExceeded`] for a name deeper than `max_form_field_depth`.
+    pub fn remove(&mut self, name: &str) -> Result<()> {
+        self.fields.remove(name)
     }
 
     /// Returns the field or compound field group at `name`.
@@ -352,10 +387,11 @@ impl Form {
 
     fn initialize(&mut self) -> Result<()> {
         // 1. Add clicked submit button if it has a non-empty name
+        // A name PHP sees as false, `""` or `"0"`, does not count.
         if let Some(btn_el) = self.doc.element(self.button_node)
             && btn_el.name != "form"
             && let Some(btn_name) = btn_el.get_attr("name")
-            && !btn_name.is_empty()
+            && !matches!(btn_name, "" | "0")
         {
             if btn_el.name == "input"
                 && btn_el
@@ -412,7 +448,7 @@ impl Form {
         let Some(name) = el.get_attr("name") else {
             return Ok(());
         };
-        if name.is_empty() {
+        if matches!(name, "" | "0") {
             return Ok(());
         }
 
@@ -451,10 +487,7 @@ impl Form {
 }
 
 fn resolve_form_node(doc: &Document, node: NodeId) -> Result<NodeId> {
-    let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-        expected: "form or submit button element".to_owned(),
-        actual: doc.node_name(node).to_owned(),
-    })?;
+    let el = doc.element(node).ok_or_else(|| not_an_element(doc, node))?;
 
     let is_button = el.name == "button"
         || (el.name == "input"
@@ -488,10 +521,10 @@ fn resolve_form_node(doc: &Document, node: NodeId) -> Result<NodeId> {
         return Ok(node);
     }
 
-    Err(Error::InvalidNodeType {
-        expected: "form or submit button tag".to_owned(),
-        actual: el.name.clone(),
-    })
+    Err(Error::Logic(format!(
+        "Unable to submit on a \"{}\" tag.",
+        el.name
+    )))
 }
 
 fn raw_form_uri(doc: &Document, form_node: NodeId, button_node: NodeId) -> String {
@@ -610,202 +643,588 @@ fn has_form_ancestor_with_id(doc: &Document, mut id: NodeId, target_id: &str) ->
     false
 }
 
-fn expand_php_map(
-    flat: &IndexMap<String, FieldValue>,
-    is_files: bool,
-    max_depth: usize,
+/// PHP's `getPhpValues()` and `getPhpFiles()`: each field goes through
+/// `parse_str(http_build_query([$name => $value]))` and keeps the first variable of that, under
+/// the start of the name that is as long as its key; `array_replace_recursive()` merges them.
+fn expand_php<'a>(
+    fields: impl Iterator<Item = (&'a String, php::PhpValue)>,
+    file_fields: bool,
+    max_input_vars: usize,
 ) -> IndexMap<String, PhpValue> {
-    let mut root: IndexMap<String, PhpValue> = IndexMap::new();
-
-    for (name, val) in flat {
-        let Ok(segments) = split_segments(name, max_depth) else {
+    let mut merged = PhpArray::new();
+    for (name, value) in fields {
+        let mut single = PhpArray::new();
+        single.set(PhpKey::new(name), value);
+        let query = php::http_build_query(&single);
+        if query.is_empty() {
             continue;
+        }
+        let mut expanded = php::parse_str(&query, max_input_vars);
+        if file_fields {
+            digit_strings_to_ints(&mut expanded);
+        }
+
+        // `substr($name, 0, strlen(key($expandedValue)))`, and `current($expandedValue)`.
+        let key_len = expanded.first_key().map_or(0, |key| key.len());
+        let end = name.len().min(key_len);
+        let var_name = if name.is_char_boundary(end) {
+            Cow::Borrowed(&name[..end])
+        } else {
+            Cow::Owned(String::from_utf8_lossy(&name.as_bytes()[..end]).into_owned())
         };
-        let php_val = field_value_to_php(val, is_files);
-        insert_php_path(&mut root, &segments, php_val);
+        let value = expanded.first().cloned().unwrap_or(php::PhpValue::Bool(false));
+
+        let mut one = PhpArray::new();
+        one.set(PhpKey::new(&var_name), value);
+        merged = php::array_replace_recursive(&merged, &one);
     }
 
-    // Normalize pure 0..N integer-keyed nested maps to lists (matching PHP's array_is_list)
-    for v in root.values_mut() {
-        normalize_php_lists(v);
-    }
-    root
+    // The top level is a map keyed by name, where PHP has a list when integer keys count from 0.
+    merged
+        .iter()
+        .map(|(key, value)| (key.to_name(), expand(value)))
+        .collect()
 }
 
-fn field_value_to_php(val: &FieldValue, is_files: bool) -> PhpValue {
-    match val {
-        FieldValue::String(s) => PhpValue::String(s.clone()),
+/// The `array_walk_recursive()` of `getPhpFiles()`: an `error` or `size` that is digits is an
+/// integer again after `http_build_query()` and `parse_str()` made it a string.
+fn digit_strings_to_ints(array: &mut PhpArray) {
+    for (key, entry) in array.iter_mut() {
+        if let php::PhpValue::Array(inner) = entry {
+            digit_strings_to_ints(inner);
+        }
+        let PhpKey::Str(key) = key else {
+            continue;
+        };
+        if let php::PhpValue::Str(digits) = entry
+            && matches!(key.as_str(), "error" | "size")
+            && !digits.is_empty()
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            let int = digits.parse().unwrap_or(i64::MAX);
+            *entry = php::PhpValue::Int(int);
+        }
+    }
+}
+
+/// A PHP array as [`Form::php_values`] and [`Form::php_files`] return it: a list when its keys
+/// are 0 to n-1 in order, otherwise a map.
+fn expand(value: &php::PhpValue) -> PhpValue {
+    match value {
+        php::PhpValue::Str(string) => PhpValue::String(string.clone()),
+        php::PhpValue::Int(int) => PhpValue::Int(*int),
+        php::PhpValue::Bool(boolean) => PhpValue::Bool(*boolean),
+        php::PhpValue::Array(array) if !array.is_empty() && array.is_list() => {
+            PhpValue::List(array.iter().map(|(_, value)| expand(value)).collect())
+        }
+        php::PhpValue::Array(array) => PhpValue::Map(
+            array
+                .iter()
+                .map(|(key, value)| (key.to_name(), expand(value)))
+                .collect(),
+        ),
+    }
+}
+
+/// The value of a submitted field as `getValues()` hands it to `http_build_query()`.
+fn submitted_value(value: &FieldValue) -> php::PhpValue {
+    match value {
+        FieldValue::String(string) => php::PhpValue::Str(string.clone()),
         FieldValue::Multiple(items) => {
-            PhpValue::List(items.iter().map(|s| PhpValue::String(s.clone())).collect())
-        }
-        FieldValue::File(f) => {
-            let mut map = IndexMap::new();
-            map.insert("name".to_owned(), PhpValue::String(f.name.clone()));
-            map.insert("type".to_owned(), PhpValue::String(f.mime_type.clone()));
-            map.insert("tmp_name".to_owned(), PhpValue::String(f.tmp_name.clone()));
-            if is_files {
-                map.insert("error".to_owned(), PhpValue::Int(i64::from(f.error)));
-                map.insert("size".to_owned(), PhpValue::Int(f.size as i64));
-            } else {
-                map.insert("error".to_owned(), PhpValue::String(f.error.to_string()));
-                map.insert("size".to_owned(), PhpValue::String(f.size.to_string()));
+            let mut list = PhpArray::new();
+            for item in items {
+                list.push(php::PhpValue::Str(item.clone()));
             }
-            PhpValue::Map(map)
+            php::PhpValue::Array(list)
         }
-        FieldValue::None => PhpValue::String(String::new()),
+        FieldValue::None | FieldValue::File(_) => {
+            unreachable!("`getValues()` holds neither a field without a value nor a file field")
+        }
     }
 }
 
-fn insert_php_path(map: &mut IndexMap<String, PhpValue>, segments: &[String], val: PhpValue) {
-    let Some((first, rest)) = segments.split_first() else {
-        return;
-    };
-    let key = if first.is_empty() {
-        next_php_numeric_key(map)
-    } else {
-        first.clone()
-    };
-
-    if rest.is_empty() {
-        if let (Some(PhpValue::Map(existing)), PhpValue::Map(incoming)) = (map.get_mut(&key), &val) {
-            for (ik, iv) in incoming {
-                existing.insert(ik.clone(), iv.clone());
+/// The value of a file field as `getFiles()` hands it to `http_build_query()`.
+fn file_value(value: &FieldValue) -> php::PhpValue {
+    match value {
+        // `setFilePath()` stores the path as it is, where `upload()` and `setErrorCode()` store
+        // an uploaded file.
+        FieldValue::String(path) => php::PhpValue::Str(path.clone()),
+        FieldValue::File(file) => {
+            let mut map = PhpArray::new();
+            for (key, value) in [
+                ("name", php::PhpValue::Str(file.name.clone())),
+                ("type", php::PhpValue::Str(file.mime_type.clone())),
+                ("tmp_name", php::PhpValue::Str(file.tmp_name.clone())),
+                ("error", php::PhpValue::Int(i64::from(file.error))),
+                ("size", php::PhpValue::Int(file.size as i64)),
+            ] {
+                map.set(PhpKey::Str(key.to_owned()), value);
             }
-        } else {
-            map.insert(key, val);
+            php::PhpValue::Array(map)
         }
-        return;
-    }
-
-    let entry = map.entry(key).or_insert_with(|| PhpValue::Map(IndexMap::new()));
-    if !matches!(entry, PhpValue::Map(_)) {
-        *entry = PhpValue::Map(IndexMap::new());
-    }
-    if let PhpValue::Map(child) = entry {
-        insert_php_path(child, rest, val);
-    }
-}
-
-fn next_php_numeric_key(map: &IndexMap<String, PhpValue>) -> String {
-    let mut max_int: Option<i64> = None;
-    for k in map.keys() {
-        if let Ok(n) = k.parse::<i64>()
-            && n >= 0
-            && k == &n.to_string()
-        {
-            max_int = Some(match max_int {
-                Some(m) => m.max(n),
-                None => n,
-            });
-        }
-    }
-    match max_int {
-        Some(m) => (m + 1).to_string(),
-        None => "0".to_owned(),
-    }
-}
-
-fn normalize_php_lists(val: &mut PhpValue) {
-    if let PhpValue::Map(map) = val {
-        for v in map.values_mut() {
-            normalize_php_lists(v);
-        }
-        let is_list = !map.is_empty() && map.keys().enumerate().all(|(i, k)| *k == i.to_string());
-        if is_list {
-            let items: Vec<PhpValue> = map.drain(..).map(|(_, v)| v).collect();
-            *val = PhpValue::List(items);
+        FieldValue::None | FieldValue::Multiple(_) => {
+            unreachable!("`getFiles()` holds file fields only")
         }
     }
 }
 
-fn parse_query_pairs(query: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for pair in query.split('&') {
-        if pair.is_empty() {
-            continue;
+#[cfg(test)]
+mod tests {
+    use super::{Form, InputValue, PhpValue};
+    use crate::error::Error;
+    use crate::form::field::FormField;
+    use crate::{Crawler, FieldValue, Limits};
+    use indexmap::IndexMap;
+
+    const PAGE: &str = "https://example.com/page";
+
+    fn form_of(html: &str) -> Form {
+        Crawler::from_html(html, Some(PAGE), None)
+            .expect("the HTML parses")
+            .filter("form")
+            .expect("the form selects")
+            .form(None, None)
+            .expect("the form is built")
+    }
+
+    /// An array with keys, as PHP would receive from `setValues()`.
+    fn group(entries: &[(&str, InputValue)]) -> InputValue {
+        InputValue::Map(
+            entries
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), value.clone()))
+                .collect(),
+        )
+    }
+
+    fn list(values: &[&str]) -> InputValue {
+        InputValue::List(values.iter().map(|value| InputValue::from(*value)).collect())
+    }
+
+    fn values(form: &Form) -> Vec<(String, String)> {
+        form.values()
+            .into_iter()
+            .map(|(name, value)| match value {
+                FieldValue::String(string) => (name, string),
+                FieldValue::Multiple(items) => (name, format!("[{}]", items.join(", "))),
+                other => panic!("`{name}` has {other:?}"),
+            })
+            .collect()
+    }
+
+    fn expected(entries: &[(&str, &str)]) -> Vec<(String, String)> {
+        entries
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect()
+    }
+
+    fn outcome<T>(result: Result<T, Error>) -> String {
+        match result {
+            Ok(_) => "no error".to_owned(),
+            Err(error) => error.to_string(),
         }
-        let (k, v) = match pair.find('=') {
-            Some(pos) => (&pair[..pos], &pair[pos + 1..]),
-            None => (pair, ""),
+    }
+
+    /// What `set_field()` answers when it fails with `Error::FieldNotFound`: the segment.
+    fn unreachable(form: &mut Form, name: &str, value: InputValue) -> String {
+        match form.set_field(name, value) {
+            Err(Error::FieldNotFound(segment)) => segment,
+            other => panic!("`{name}` gives {}", outcome(other)),
+        }
+    }
+
+    /// What `set_field()` answers when it fails with `Error::InvalidFieldOperation`.
+    fn refused(form: &mut Form, name: &str, value: InputValue) -> String {
+        match form.set_field(name, value) {
+            Err(Error::InvalidFieldOperation(message)) => message,
+            other => panic!("`{name}` gives {}", outcome(other)),
+        }
+    }
+
+    /// `FormFieldRegistry::all()` fills an array keyed by name, so a field listed under the name
+    /// of an earlier one replaces it. Only a field under the falsy top-level key `0` brings that
+    /// about: `0[a]` is listed as `a`.
+    #[test]
+    fn field_under_falsy_base_key_takes_an_earlier_fields_place() {
+        let form = form_of(
+            "<form method=\"post\"><textarea name=\"a\">text</textarea><input name=\"0[a]\" type=\"file\" value=\"x\"><textarea name=\"b\">t2</textarea></form>",
+        );
+        let all = form.all();
+        let listed: Vec<(&str, &str)> = all
+            .iter()
+            .map(|(name, field)| (name.as_str(), field.name()))
+            .collect();
+        assert_eq!(listed, [("a", "0[a]"), ("b", "b")]);
+        assert!(matches!(all[0].1, FormField::File(_)));
+        assert_eq!(values(&form), expected(&[("b", "t2")]));
+        assert_eq!(form.files().keys().map(String::as_str).collect::<Vec<_>>(), ["a"]);
+        assert_eq!(
+            form.php_files().keys().map(String::as_str).collect::<Vec<_>>(),
+            ["a"]
+        );
+        // The registry itself keeps both.
+        assert!(form.has("a") && form.has("0[a]") && form.has("b"));
+        assert_eq!(
+            form.get_field("a").expect("`a` is a field").value(),
+            FieldValue::String("text".to_owned())
+        );
+    }
+
+    /// `FormFieldRegistry::set()` lists every leaf of an array first, so it is the first leaf that
+    /// is unreachable which fails, under its whole path; and a falsy base lists its entries under
+    /// their own key.
+    #[test]
+    fn array_values_are_set_leaf_by_leaf() {
+        let mut form = form_of(
+            "<form method=\"post\"><input name=\"[a][b]\"><input name=\"t\"><input name=\"0[a]\"><input name=\"g[x]\"></form>",
+        );
+        assert_eq!(
+            unreachable(&mut form, "[a][b]", group(&[("k", list(&["v"]))])),
+            "[a][b][k][0]"
+        );
+        assert_eq!(
+            unreachable(
+                &mut form,
+                "[a][b]",
+                group(&[("k", group(&[("m", InputValue::from("v"))]))])
+            ),
+            "[a][b][k][m]"
+        );
+        assert_eq!(
+            unreachable(
+                &mut form,
+                "t",
+                group(&[("k", group(&[("m", InputValue::from("v"))]))])
+            ),
+            "k"
+        );
+        assert_eq!(unreachable(&mut form, "t", list(&["a", "b"])), "0");
+        assert_eq!(
+            unreachable(
+                &mut form,
+                "g",
+                group(&[("x", InputValue::from("new")), ("y", list(&["z"]))])
+            ),
+            "y"
+        );
+        assert_eq!(
+            unreachable(&mut form, "nope", group(&[("k", list(&["v"]))])),
+            "nope"
+        );
+        assert_eq!(
+            unreachable(&mut form, "nope", InputValue::List(Vec::new())),
+            "nope"
+        );
+        // A falsy base lists its entries under their own key: `0` given `[k]` sets `0` itself.
+        assert_eq!(
+            unreachable(&mut form, "0", group(&[("a", InputValue::from("new"))])),
+            "a"
+        );
+        assert_eq!(
+            refused(&mut form, "0", list(&["k"])),
+            "Cannot set value on a compound field \"0\"."
+        );
+        assert_eq!(
+            refused(&mut form, "g", InputValue::from("s")),
+            "Cannot set value on a compound field \"g\"."
+        );
+        // An empty array sets nothing, once its base is reachable; nothing above changed a value.
+        form.set_field("t", InputValue::List(Vec::new()))
+            .expect("an empty array sets nothing");
+        form.set_field("[a][b]", InputValue::Map(IndexMap::new()))
+            .expect("an empty array sets nothing");
+        form.set_field("g", group(&[("x", InputValue::from("new"))]))
+            .expect("`g[x]` is reachable");
+        assert_eq!(
+            values(&form),
+            expected(&[("[a][b]", ""), ("t", ""), ("a", ""), ("g[x]", "new")])
+        );
+    }
+
+    /// `Form::remove()` removes what its name reaches. Where the last segment of the name lies
+    /// under a field, PHP stops with a fatal `Error`: the port answers with that message.
+    #[test]
+    fn remove_stops_where_php_uses_a_field_as_an_array() {
+        let mut form = form_of(
+            "<form method=\"post\"><textarea name=\"a[b]\">t</textarea><input name=\"c\"><select name=\"d\"><option value=\"1\">1</option></select><input name=\"e\" type=\"file\"></form>",
+        );
+        let fatal = |form: &mut Form, name: &str| match form.remove(name) {
+            Err(Error::FieldAsArray(message)) => message,
+            other => panic!("remove(`{name}`) gives {}", outcome(other)),
         };
-        out.push((form_url_decode(k), form_url_decode(v)));
+        assert_eq!(
+            fatal(&mut form, "a[b][c]"),
+            "Cannot use object of type Symfony\\Component\\DomCrawler\\Field\\TextareaFormField as array"
+        );
+        assert_eq!(
+            fatal(&mut form, "c[d]"),
+            "Cannot use object of type Symfony\\Component\\DomCrawler\\Field\\InputFormField as array"
+        );
+        assert_eq!(
+            fatal(&mut form, "d[x]"),
+            "Cannot use object of type Symfony\\Component\\DomCrawler\\Field\\ChoiceFormField as array"
+        );
+        assert_eq!(
+            fatal(&mut form, "e[x]"),
+            "Cannot use object of type Symfony\\Component\\DomCrawler\\Field\\FileFormField as array"
+        );
+        // Under a field, only the last segment makes PHP use the field as an array: a name that
+        // goes deeper still removes nothing, as one that reaches nothing does.
+        for name in ["nope", "", "nope[x]", "a[z]", "c[d][e]", "e[x][y]"] {
+            form.remove(name)
+                .expect("a name that reaches nothing removes nothing");
+        }
+        form.remove("a[b]").expect("the field is removed");
+        form.remove("d").expect("the field is removed");
+        assert!(!form.has("a[b]") && !form.has("d") && form.has("e"));
+        assert_eq!(values(&form), expected(&[("c", "")]));
     }
-    out
-}
 
-fn build_query_string(values: &IndexMap<String, FieldValue>) -> String {
-    let mut parts = Vec::new();
-    for (k, v) in values {
-        match v {
-            FieldValue::String(s) => {
-                parts.push(format!("{}={}", form_url_encode(k), form_url_encode(s)));
-            }
-            FieldValue::Multiple(items) => {
-                for (i, item) in items.iter().enumerate() {
-                    let key = format!("{k}[{i}]");
-                    parts.push(format!("{}={}", form_url_encode(&key), form_url_encode(item)));
-                }
-            }
-            FieldValue::File(_) | FieldValue::None => {}
+    /// A choice names itself, with its name attribute as it is, in the errors of `setValue()`,
+    /// and takes its values in their order, stopping at the first it cannot take.
+    #[test]
+    fn choice_errors_name_the_field_and_come_in_order() {
+        let mut form = form_of(
+            "<form method=\"post\"><select name=\"a[b]\n\n\" multiple><option value=\"1\">1</option><option value=\"2\">2</option></select><select name=\"s\"><option value=\"v\">v</option></select></form>",
+        );
+        let name = "a[b]\n\n";
+        assert_eq!(
+            refused(&mut form, "a[b]", list(&["nope", "v"])),
+            format!("Input \"{name}\" cannot take \"nope\" as a value (possible values: \"1\", \"2\").")
+        );
+        assert_eq!(
+            refused(&mut form, "a[b]", list(&["1", "v"])),
+            format!("Input \"{name}\" cannot take \"v\" as a value (possible values: \"1\", \"2\").")
+        );
+        // An array among the values stops PHP with a `TypeError`; the port refuses it in place.
+        let nested = InputValue::List(vec![
+            InputValue::from("1"),
+            InputValue::List(vec![InputValue::from("x")]),
+            InputValue::from("nope"),
+        ]);
+        assert_eq!(
+            refused(&mut form, "a[b]", nested),
+            format!("Input \"{name}\" cannot take \"an array\" as a value (possible values: \"1\", \"2\").")
+        );
+        // The port's value for a field that takes several values is a list; PHP keeps the keys of
+        // an array with keys, and refuses its values as it refuses those of a list.
+        assert_eq!(
+            refused(&mut form, "a[b]", group(&[("k", InputValue::from("nope"))])),
+            format!("Input \"{name}\" cannot take \"nope\" as a value (possible values: \"1\", \"2\").")
+        );
+        assert_eq!(
+            refused(&mut form, "a[b]", group(&[("k", InputValue::from("1"))])),
+            format!("The value for \"{name}\" is a map: a field that takes several values takes a list.")
+        );
+        assert_eq!(
+            refused(&mut form, "s", list(&["v"])),
+            "The value for \"s\" cannot be an array."
+        );
+        assert_eq!(
+            refused(&mut form, "s", InputValue::from("nope")),
+            "Input \"s\" cannot take \"nope\" as a value (possible values: \"v\")."
+        );
+        form.set_field("a[b]", list(&["2", "1"]))
+            .expect("both are options");
+        assert_eq!(values(&form), expected(&[("a[b]", "[2, 1]"), ("s", "v")]));
+    }
+
+    /// A choice matches an option where PHP's `==` says two strings are equal: `1` takes `1.0`
+    /// and `01`, `2` takes ` 2`.
+    #[test]
+    fn choice_fields_compare_option_values_as_php_does() {
+        let mut form = form_of(
+            "<form method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><select name=\"m\" multiple><option value=\"01\">a</option><option value=\"1\">b</option><option value=\"1.0\">c</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+        );
+        form.set_field("s", InputValue::from("1"))
+            .expect("`1` equals `1.0`");
+        assert_eq!(values(&form)[0], ("s".to_owned(), "1".to_owned()));
+        form.set_field("s", InputValue::from(" 2"))
+            .expect("`2` equals ` 2`");
+        assert_eq!(values(&form)[0], ("s".to_owned(), " 2".to_owned()));
+        form.set_field("s", InputValue::from("1abc"))
+            .expect_err("`1abc` is no number");
+        assert_eq!(
+            refused(&mut form, "s", InputValue::from("9")),
+            "Input \"s\" cannot take \"9\" as a value (possible values: \"1.0\", \"01\", \" 2\", \"3 \", \"abc\", \"\")."
+        );
+        form.set_field("m", list(&["1", "01", "1.0"]))
+            .expect("each takes an option of its own");
+        assert_eq!(
+            refused(&mut form, "m", list(&["1", "2", "1.0"])),
+            "Input \"m\" cannot take \"2\" as a value (possible values: \"01\", \"1\", \"1.0\")."
+        );
+        form.set_field("r", InputValue::from("1"))
+            .expect("`1` equals `1.0`");
+        form.set_field("c", InputValue::from(true))
+            .expect("the checkbox is ticked");
+        let value = |name: &str| {
+            values(&form)
+                .into_iter()
+                .find(|(field, _)| field == name)
+                .map(|(_, value)| value)
+        };
+        assert_eq!(value("m").as_deref(), Some("[1, 01, 1.0]"));
+        assert_eq!(value("r").as_deref(), Some("1"));
+        assert_eq!(value("c").as_deref(), Some("1.0"));
+    }
+
+    /// `getUri()` of a GET form reads the query of the action as PHP's `parse_str()` does, merges
+    /// it with the values and writes it back with `http_build_query()`; `getPhpValues()` undoes
+    /// the change `parse_str()` makes to a name.
+    #[test]
+    fn uri_round_trips_the_query_of_the_action_as_php_does() {
+        let form = form_of(
+            "<form action=\"/s?a.b=1&-1=x&1=y&0=z&a[0]=q&a=q&=e&x[+1]=v&x[ 1]=w&k[]=1&k[2]=3&f=%20&a%5B%5D=1\" method=\"get\"><input name=\"a\" value=\"text\"><input name=\"b\" value=\"v\"></form>",
+        );
+        assert_eq!(
+            form.uri().expect("the URI resolves"),
+            "https://example.com/s?a_b=1&0=x&1=y&2=z&a=text&x%5B+1%5D=w&k%5B0%5D=1&k%5B2%5D=3&f=+&b=v"
+        );
+        let mut php_values = IndexMap::new();
+        php_values.insert("a".to_owned(), PhpValue::String("text".to_owned()));
+        php_values.insert("b".to_owned(), PhpValue::String("v".to_owned()));
+        assert_eq!(form.php_values(), php_values);
+
+        let form = form_of(
+            "<form action=\"/s\" method=\"get\"><input name=\"a. b\" value=\"1\"><input name=\"a b\" value=\"2\"><input name=\"a.b\" value=\"3\"><input name=\"a[ b]\" value=\"4\"></form>",
+        );
+        assert_eq!(
+            form.uri().expect("the URI resolves"),
+            "https://example.com/s?a.+b=1&a+b=2&a.b=3&a%5B+b%5D=4"
+        );
+        let mut php_values = IndexMap::new();
+        php_values.insert("a. b".to_owned(), PhpValue::String("1".to_owned()));
+        php_values.insert("a b".to_owned(), PhpValue::String("2".to_owned()));
+        php_values.insert("a.b".to_owned(), PhpValue::String("3".to_owned()));
+        php_values.insert(
+            "a".to_owned(),
+            PhpValue::Map(
+                [(" b".to_owned(), PhpValue::String("4".to_owned()))]
+                    .into_iter()
+                    .collect(),
+            ),
+        );
+        assert_eq!(form.php_values(), php_values);
+    }
+
+    /// `parse_str()` reads no more variables than PHP's `max_input_vars`, 1000 by default.
+    #[test]
+    fn uri_reads_as_many_variables_as_max_input_vars() {
+        let query = (1..=1003)
+            .map(|index| format!("k{index}=1"))
+            .collect::<Vec<_>>()
+            .join("&");
+        let html =
+            format!("<form action=\"/s?{query}\" method=\"get\"><input name=\"z\" value=\"9\"></form>");
+        let uri = |limits: Limits| {
+            let mut crawler = Crawler::new(Some(PAGE), None).with_limits(limits);
+            crawler.add_html_content(&html, "UTF-8").expect("the HTML parses");
+            crawler
+                .filter("form")
+                .expect("the form selects")
+                .form(None, None)
+                .expect("the form is built")
+                .uri()
+                .expect("the URI resolves")
+        };
+        let default = uri(Limits::new());
+        assert!(
+            default.starts_with("https://example.com/s?k1=1&k2=1&k3=1&"),
+            "{default}"
+        );
+        assert!(default.ends_with("&k999=1&k1000=1&z=9"), "{default}");
+        // PHP's `-1` reads every variable, and `0` reads none: the query of the action is lost.
+        let unlimited = uri(Limits::new().with_max_input_vars(usize::MAX));
+        assert!(unlimited.ends_with("&k1003=1&z=9"), "{unlimited}");
+        assert_eq!(
+            uri(Limits::new().with_max_input_vars(0)),
+            "https://example.com/s?z=9"
+        );
+    }
+
+    /// Where integer keys make PHP's `getPhpValues()` and `getPhpFiles()` a list, the port returns
+    /// its map with the keys as strings: two fields named `0[]` give PHP `["", ""]`.
+    #[test]
+    fn php_values_stay_a_map_where_php_answers_a_list() {
+        let form = form_of("<form method=\"post\"><input name=\"0[]\"><input name=\"0[]\"></form>");
+        let empty = || PhpValue::String(String::new());
+        let mut expected = IndexMap::new();
+        expected.insert("0".to_owned(), empty());
+        expected.insert("1".to_owned(), empty());
+        assert_eq!(form.php_values(), expected);
+        assert_eq!(form.php_files(), IndexMap::new());
+
+        let form = form_of(
+            "<form method=\"post\"><input type=\"file\" name=\"0[]\"><input type=\"file\" name=\"0[]\"></form>",
+        );
+        assert_eq!(form.php_values(), IndexMap::new());
+        let files = form.php_files();
+        assert_eq!(files.keys().map(String::as_str).collect::<Vec<_>>(), ["0", "1"]);
+        for value in files.values() {
+            let PhpValue::Map(file) = value else {
+                panic!("a file is a map, not {value:?}");
+            };
+            assert_eq!(file["name"], empty());
+            assert_eq!(file["error"], PhpValue::Int(4));
         }
     }
-    parts.join("&")
-}
 
-/// Encodes according to PHP `http_build_query` (`PHP_QUERY_RFC1738`: spaces as `+`).
-fn form_url_encode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => {
-                out.push(char::from(b));
-            }
-            b' ' => out.push('+'),
-            other => {
-                out.push('%');
-                out.push(hex_upper(other >> 4));
-                out.push(hex_upper(other & 0x0F));
-            }
-        }
+    /// `setFilePath()` stores the path as it is, where `upload()` and `setErrorCode()` store an
+    /// uploaded file: for `doc[main]` given error code 2 and `doc[extra]` given a path, PHP's
+    /// `getFiles()` answers `["doc[main]" => [..., "error" => 2, ...], "doc[extra]" => "/tmp/x"]`,
+    /// and `getPhpFiles()` expands the path as a string.
+    #[test]
+    fn a_file_field_set_with_a_path_holds_the_path() {
+        let mut form = form_of(
+            "<form method=\"post\"><input type=\"file\" name=\"doc[main]\"><input type=\"file\" name=\"doc[extra]\"></form>",
+        );
+        form.get_field_mut("doc[main]")
+            .expect("the field exists")
+            .as_file_mut()
+            .expect("a file field")
+            .set_error_code(2)
+            .expect("a valid code");
+        form.get_field_mut("doc[extra]")
+            .expect("the field exists")
+            .as_file_mut()
+            .expect("a file field")
+            .set_file_path("/tmp/example-upload.txt");
+        let files = form.files();
+        assert!(matches!(&files["doc[main]"], FieldValue::File(file) if file.error == 2));
+        assert_eq!(
+            files["doc[extra]"],
+            FieldValue::String("/tmp/example-upload.txt".to_owned())
+        );
+        let files = form.php_files();
+        let PhpValue::Map(doc) = &files["doc"] else {
+            panic!("`doc` is a map, not {:?}", files["doc"]);
+        };
+        assert!(matches!(&doc["main"], PhpValue::Map(file) if file["error"] == PhpValue::Int(2)));
+        assert_eq!(
+            doc["extra"],
+            PhpValue::String("/tmp/example-upload.txt".to_owned())
+        );
     }
-    out
-}
 
-fn hex_upper(nibble: u8) -> char {
-    match nibble {
-        0..=9 => char::from(b'0' + nibble),
-        10..=15 => char::from(b'A' + (nibble - 10)),
-        _ => '0',
-    }
-}
-
-fn form_url_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'+' {
-            out.push(b' ');
-            i += 1;
-        } else if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
+    /// The error of a relative action without a base URI names PHP's `AbstractUriElement`, as
+    /// `Link` and `Image` do too.
+    #[test]
+    fn relative_action_without_a_base_uri_names_abstract_uri_element() {
+        let error = Crawler::from_html(
+            "<form action=\"/s\" method=\"post\"><input name=\"a\"></form>",
+            None,
+            None,
+        )
+        .expect("the HTML parses")
+        .filter("form")
+        .expect("the form selects")
+        .form(None, None)
+        .expect_err("the action is relative");
+        assert_eq!(
+            error.to_string(),
+            "The URL of the element is relative, so you must define its base URI passing an absolute URL to the constructor of the \"Symfony\\Component\\DomCrawler\\AbstractUriElement\" class (\"\" was passed)."
+        );
     }
 }
