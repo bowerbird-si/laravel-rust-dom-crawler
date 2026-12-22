@@ -9,3 +9,5 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 ### Added
 
 - The package scaffold.
+- Laravel for Rust 0.4 adapter crate (`laravel-rust-dom-crawler`) with `TestResponseExt` and
+  `HttpResponseExt`.

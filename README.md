@@ -113,7 +113,7 @@ Configure document size, node count, nesting depth, selector complexity, and XPa
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-dom-crawler` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `laravel-rust-dom-crawler` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
 | `laravel-rust-dom-crawler-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
