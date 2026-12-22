@@ -68,3 +68,5 @@ All fields expose `name()`, `value()`, `has_value()`, `is_disabled()`, `label()`
 `form.values()` returns flat keys (`"user[name]"`, `"user[roles][0]"`), skipping disabled fields, file inputs, and unset choice fields. `form.php_values()` expands bracket notation into nested `PhpValue::Map` and `PhpValue::List` trees matching PHP's `Form::getPhpValues()`.
 
 `form.files()` and `form.php_files()` return file upload metadata for `POST`, `PUT`, `DELETE`, and `PATCH` forms and an empty map for `GET` forms.
+
+Two things differ from PHP here. A field that takes several values, such as `<select multiple>`, takes a list in `set_values` and `set_field`: a map is refused with `Error::InvalidFieldOperation`, where PHP's `setValues()` keeps the array's keys. And `php_values()` and `php_files()` return a map keyed by name where PHP returns a list when the keys are integers: two fields named `0[]` give PHP's `getPhpValues()` `["", ""]` and the port `{"0": "", "1": ""}`.

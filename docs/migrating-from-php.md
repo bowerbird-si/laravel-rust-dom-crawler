@@ -43,7 +43,9 @@ fn run(html: &str) -> Result<(), Error> {
 | `$converter->toXPath($css, $prefix)` | `converter.to_xpath(css)` / `to_xpath_with_prefix(css, prefix)` |
 | `new Crawler($html, $uri, $baseHref)` | `Crawler::from_html(html, uri, base_href)` |
 | `$crawler->addContent($content, $type)` | `crawler.add_content(content, content_type)` |
-| `$crawler->addXmlContent($xml)` | `crawler.add_xml_content(xml)` / `Crawler::from_xml(...)` |
+| `$crawler->addContent($content, $type)` with bytes that are not UTF-8 | `crawler.add_content_bytes(bytes, content_type)` / `Crawler::from_bytes(bytes, content_type, uri, base_href)` |
+| `$crawler->addHtmlContent($content, $charset)` | `crawler.add_html_content(content, charset)` / `add_html_bytes(bytes, charset)` |
+| `$crawler->addXmlContent($xml)` | `crawler.add_xml_content(xml)` / `Crawler::from_xml(...)`, and `add_xml_bytes(bytes)` for bytes in another encoding |
 | `$crawler->filter($css)` / `filterXPath($xp)` | `crawler.filter(css)` / `crawler.filter_xpath(xp)` |
 | `$crawler->evaluate($xpath)` | `crawler.evaluate(xpath)` -> `EvalResult::Nodes` or `Scalars` |
 | `$crawler->eq($i)` / `first()` / `last()` / `slice()` | `eq(i)` / `first()` / `last()` / `slice(offset, len)` |
@@ -64,9 +66,19 @@ fn run(html: &str) -> Result<(), Error> {
 | `Crawler::xpathLiteral($s)` | `Crawler::xpath_literal(s)` |
 | `Test\Constraint\CrawlerSelector*` | `selector_exists`, `selector_count`, `selector_text_same`, etc. (and `TestResponseExt::assert_selector_*`) |
 
+## Deliberate differences
+
+31 of the 36 abilities in `parity.toml` match PHP's behaviour across the 325 shared PHP conformance fixtures. Five differ on purpose, each with the reason in `parity.toml` and a test that shows the port's answer:
+
+- **HTML:** PHP's parser (lexbor) drops what follows some void tags inside SVG or MathML, and rebuilds an open formatting element inside a following `<textarea>`. The port keeps the WHATWG result. See [Selectors and XPath](selectors-and-xpath.md#filtering-with-css-and-xpath). The charsets are found as PHP finds them, but the bytes are decoded with the encodings of the Encoding Standard: PHP's parser has no characters for the second half of Shift_JIS (lead bytes `E1` to `FB`: the rarer kanji and the vendor rows) and answers `U+FFFD` for them, and reads the `replacement` encoding as an empty document where the port keeps its single `U+FFFD`.
+- **XML:** malformed XML, a DTD and an undeclared namespace prefix are `Error::XmlParse`, where PHP answers with an empty crawler, reads the DTD, or keeps the name without a namespace. XML bytes are decoded from a byte order mark or from the encoding the declaration names; an encoding that only libxml2 knows, such as `UTF-7`, is `Error::XmlParse` too, and the CJK encodings are read with the tables of the Encoding Standard, where PHP refuses some byte sequences and reads others. See [Troubleshooting](troubleshooting.md).
+- **XPath:** an expression libxml2 cannot evaluate is `Error::XPathSyntax` where PHP warns and answers `false`. libxml2 also reads some malformed expressions silently and refuses some well-formed ones; the port follows XPath 1.0 in both directions. See [Selectors and XPath](selectors-and-xpath.md#where-libxml2-departs-from-xpath-10).
+- **`extract`:** an attribute of a text node gives an empty string, where PHP stops with a fatal error.
+- **Forms:** `set_values` takes a list for a field with several values, and `php_values`/`php_files` return a map keyed by name where PHP returns a list. See [Forms and links](forms-and-links.md#flat-values-vs-php-bracket-expansion).
+
 ## Idiomatic Rust differences
 
-All 36 abilities in `parity.toml` match PHP's behaviour and pass the 234 shared PHP conformance fixtures. A few API surfaces follow Rust idioms instead of PHP's mutable globals or libxml bindings:
+A few API surfaces follow Rust idioms instead of PHP's mutable globals or libxml bindings:
 
 - **Typed errors instead of exceptions:** Every fallible method returns `Result<T, Error>` where `Error` is a `#[non_exhaustive]` enum rather than throwing `InvalidArgumentException` or `LogicException`.
 - **Immutable arena DOM instead of `\DOMDocument`:** Nodes are referenced by lightweight `NodeId` handles inside a shared `Arc<Document>`. You can attach nodes from the same `Arc<Document>` with `add_node` / `add_nodes`; cross-document attachment returns `Error::CrossDocumentNode`.

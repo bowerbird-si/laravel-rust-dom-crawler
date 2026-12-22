@@ -26,12 +26,65 @@ pub fn xpath_literal(s: &str) -> String {
     let mut parts = Vec::new();
     while let Some(pos) = remaining.find('\'') {
         parts.push(format!("'{}'", &remaining[..pos]));
-        parts.push("\"'\"'".strip_suffix('\'').unwrap_or("\"'\" ").to_owned());
+        parts.push("\"'\"".to_owned());
         remaining = &remaining[pos + 1..];
     }
     parts.push(format!("'{remaining}'"));
 
     format!("concat({})", parts.join(", "))
+}
+
+/// A PHP value that is an integer until an integer operation overflows it into a float.
+#[derive(Clone, Copy)]
+enum PhpNumber {
+    Int(i64),
+    Float(f64),
+}
+
+impl From<i64> for PhpNumber {
+    fn from(value: i64) -> Self {
+        Self::Int(value)
+    }
+}
+
+impl PhpNumber {
+    fn is_zero(self) -> bool {
+        match self {
+            Self::Int(n) => n == 0,
+            Self::Float(f) => f == 0.0,
+        }
+    }
+}
+
+impl std::fmt::Display for PhpNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Int(n) => write!(f, "{n}"),
+            Self::Float(x) => f.write_str(&crate::css_selector::parser::php_float_string(*x)),
+        }
+    }
+}
+
+/// PHP's `$n - 1` for an integer: below `PHP_INT_MIN` the integer becomes a float.
+fn php_decrement_value(n: PhpNumber) -> PhpNumber {
+    match n {
+        PhpNumber::Int(i64::MIN) => PhpNumber::Float(-9_223_372_036_854_775_808.0),
+        PhpNumber::Int(n) => PhpNumber::Int(n - 1),
+        PhpNumber::Float(_) => PhpNumber::Float(-9_223_372_036_854_775_808.0),
+    }
+}
+
+fn php_decrement(n: i64) -> PhpNumber {
+    php_decrement_value(n.into())
+}
+
+/// `ExpressionErrorException` for a `:contains()` or `:lang()` argument of the wrong token type.
+fn unexpected_function_argument(function: &str, arguments: &[Token]) -> Error {
+    let joined: Vec<String> = arguments.iter().map(Token::format_for_error).collect();
+    Error::CssExpression(format!(
+        "Expected a single string or identifier for :{function}(), got {}",
+        joined.join(", ")
+    ))
 }
 
 #[derive(Debug, Clone)]
@@ -153,7 +206,8 @@ fn positions_to_siblings(condition: &str, element: &str) -> String {
     let bytes = condition.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
-    let mut depth = 0usize;
+    // PHP's depth goes negative on an unmatched `]`, and nothing is replaced below zero.
+    let mut depth = 0isize;
     let mut out = String::with_capacity(condition.len() * 2);
 
     while i < len {
@@ -179,7 +233,7 @@ fn positions_to_siblings(condition: &str, element: &str) -> String {
             continue;
         }
         if b == b']' {
-            depth = depth.saturating_sub(1);
+            depth -= 1;
             out.push(']');
             i += 1;
             continue;
@@ -344,7 +398,8 @@ impl Translator {
 
     fn translate_element(&self, namespace: Option<&str>, element: Option<&str>) -> XPathExpr {
         let (mut el, mut safe) = match element {
-            Some(e) if !e.is_empty() => {
+            // PHP tests the name with `if ($element)`, so an empty name and `"0"` mean "any element".
+            Some(e) if !e.is_empty() && e != "0" => {
                 let lowered = if self.html {
                     e.to_ascii_lowercase()
                 } else {
@@ -567,9 +622,10 @@ impl Translator {
             "invalid" | "hover" | "visited" if self.html => {
                 xpath.add_condition("0");
             }
+            // `PseudoNode` keeps its identifier lowercased, and the error quotes that.
             _ => {
                 return Err(Error::CssExpression(format!(
-                    "Pseudo-class \"{identifier}\" not supported."
+                    "Pseudo-class \"{lower}\" not supported."
                 )));
             }
         }
@@ -600,9 +656,7 @@ impl Translator {
             "contains" => {
                 for tok in arguments {
                     if !(tok.is_string() || tok.is_identifier()) {
-                        return Err(Error::CssExpression(
-                            "Expected a single string or identifier for :contains().".to_owned(),
-                        ));
+                        return Err(unexpected_function_argument("contains", arguments));
                     }
                 }
                 let val = arguments.first().map(|t| t.value.as_str()).unwrap_or("");
@@ -612,9 +666,7 @@ impl Translator {
             "lang" => {
                 for tok in arguments {
                     if !(tok.is_string() || tok.is_identifier()) {
-                        return Err(Error::CssExpression(
-                            "Expected a single string or identifier for :lang().".to_owned(),
-                        ));
+                        return Err(unexpected_function_argument("lang", arguments));
                     }
                 }
                 let val = arguments.first().map(|t| t.value.as_str()).unwrap_or("");
@@ -629,8 +681,9 @@ impl Translator {
                 }
                 Ok(())
             }
+            // `FunctionNode` keeps its name lowercased, and the error quotes that.
             _ => Err(Error::CssExpression(format!(
-                "Function \"{name}\" not supported."
+                "Function \"{lower}\" not supported."
             ))),
         }
     }
@@ -642,7 +695,7 @@ impl Translator {
         last: bool,
         add_name_test: bool,
     ) -> Result<()> {
-        let (a, mut b) = parse_series(arguments).map_err(|_| {
+        let (a, b) = parse_series(arguments).map_err(|_| {
             let joined: Vec<String> = arguments.iter().map(Token::format_for_error).collect();
             Error::CssExpression(format!("Invalid series: \"{}\".", joined.join("\", \"")))
         })?;
@@ -654,7 +707,7 @@ impl Translator {
 
         if a == 0 {
             let cond = if last {
-                format!("position() = last() - {}", b - 1)
+                format!("position() = last() - {}", php_decrement(b))
             } else {
                 format!("position() = {b}")
             };
@@ -673,11 +726,12 @@ impl Translator {
         };
 
         let mut expr = "position()".to_owned();
+        let mut b = PhpNumber::Int(b);
         if last {
             expr = format!("last() - {expr}");
-            b -= 1;
+            b = php_decrement_value(b);
         }
-        if b != 0 {
+        if !b.is_zero() {
             expr = format!("{expr} - {b}");
         }
 
@@ -935,7 +989,10 @@ impl Translator {
     }
 }
 
+/// Whether `Translator::isSafeName()` accepts `name`: `~^[a-zA-Z_][a-zA-Z0-9_.-]*$~`. In PCRE `$`
+/// also matches before a final newline, so `div\n` passes.
 fn is_safe_name(name: &str) -> bool {
+    let name = name.strip_suffix('\n').unwrap_or(name);
     let mut bytes = name.bytes();
     let Some(first) = bytes.next() else {
         return false;

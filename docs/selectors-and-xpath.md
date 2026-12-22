@@ -55,6 +55,14 @@ fn filter_cards(html: &str) -> Result<Vec<String>, Error> {
 
 `Crawler::filter_xpath` applies Symfony's fake-root relativization before evaluating the XPath expression. A child step such as `"p"` matches only `<p>` nodes already in the current selection, while `"//span"` or `".//span"` searches descendants of the current selection. Axes that escape the current selection (`parent::`, `ancestor::`, `following-sibling::`, `preceding-sibling::`) return an empty crawler.
 
+HTML comes from `html5ever` and PHP's crawler from lexbor. The two trees differ where lexbor departs from the WHATWG algorithm: lexbor drops everything that follows `<area>`, `<base>`, `<basefont>`, `<col>`, `<frame>`, `<input>`, `<link>` or `<param>` inside SVG or MathML, and everything that follows `<isindex>`; and it rebuilds an open formatting element, such as an unclosed `<b>`, inside a `<textarea>` that follows it:
+
+```html
+<div><b>x</div><textarea>x</textarea>
+```
+
+PHP's crawler serializes this as `<div><b>x</b></div><textarea><b>x</b></textarea>`, the port as `<div><b>x</b></div><textarea>x</textarea>`.
+
 ## Evaluating scalar XPath expressions
 
 Use `Crawler::evaluate` when an XPath expression returns numbers, strings, booleans, or raw node-sets without fake-root relativization:
@@ -76,6 +84,14 @@ fn count_items(html: &str) -> Result<f64, Error> {
 ```
 
 Calling `evaluate` on an uninitialized crawler (no document loaded) returns `Err(Error::UninitializedCrawler)`.
+
+### Where libxml2 departs from XPath 1.0
+
+PHP evaluates XPath with libxml2, the port with its own XPath 1.0 engine. Both answer an expression that cannot be evaluated with an error: PHP warns and answers `false` or an empty crawler, the port returns `Error::XPathSyntax`. Three behaviours of libxml2 2.9.14 differ from the standard, and the port follows the standard:
+
+- It reads a malformed expression silently: a function call without its `)` at the end is the call with no arguments (`string(` gives the document's text), a trailing `|` is ignored, and a step without a node test is empty (`///p` finds the `p`s). The port refuses the three with `Error::XPathSyntax`.
+- It refuses an absolute path that starts with a non-ASCII name once that path is part of a larger expression: for a root `<é>`, `count(/é)` and `count(//p[/é])` answer `false`. The port evaluates them.
+- It lists namespace nodes out of document order after a predicate on the context nodes: for `<div xmlns="urn:d"><p>t</p></div><p>u</p>`, `name(//p[1]/namespace::*[last()])` gives `xml`. The port gives the first node in document order, the default namespace.
 
 ## Traversing and extracting content
 

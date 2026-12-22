@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dom::{Document, NodeId, NodeKind, normalize_whitespace};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, not_an_element};
+use crate::form::php_string::smart_strcmp;
+use crate::form::registry::FormInputValue;
 
 static TEMP_UPLOAD_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -357,27 +359,24 @@ impl InputFormField {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] if the element is not an `<input>` or `<button>`, or
-    /// [`Error::InvalidFieldOperation`] if it is a checkbox or file input.
+    /// Returns [`Error::Logic`] if the element is not an `<input>` or `<button>`, or is a
+    /// checkbox or file input.
     pub fn new(doc: Arc<Document>, node: NodeId) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "input or button tag".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
         if el.name != "input" && el.name != "button" {
-            return Err(Error::InvalidNodeType {
-                expected: "input or button tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "An InputFormField can only be created from an input or button tag ({} given).",
+                el.name
+            )));
         }
         let input_type = el.get_attr("type").unwrap_or("").to_ascii_lowercase();
         if input_type == "checkbox" {
-            return Err(Error::InvalidFieldOperation(
+            return Err(Error::Logic(
                 "Checkboxes should be instances of ChoiceFormField.".to_owned(),
             ));
         }
         if input_type == "file" {
-            return Err(Error::InvalidFieldOperation(
+            return Err(Error::Logic(
                 "File inputs should be instances of FileFormField.".to_owned(),
             ));
         }
@@ -440,17 +439,14 @@ impl TextareaFormField {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] if the element is not a `<textarea>`.
+    /// Returns [`Error::Logic`] if the element is not a `<textarea>`.
     pub fn new(doc: Arc<Document>, node: NodeId) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "textarea tag".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
         if el.name != "textarea" {
-            return Err(Error::InvalidNodeType {
-                expected: "textarea tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "A TextareaFormField can only be created from a textarea tag ({} given).",
+                el.name
+            )));
         }
         let name = el.get_attr("name").unwrap_or("").to_owned();
         let value = doc.text_content(node);
@@ -511,18 +507,14 @@ impl ChoiceFormField {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] or [`Error::InvalidFieldOperation`] if the node is not a
-    /// supported choice element.
+    /// Returns [`Error::Logic`] if the node is not a supported choice element.
     pub fn new(doc: Arc<Document>, node: NodeId) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "input or select tag".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
         if el.name != "input" && el.name != "select" {
-            return Err(Error::InvalidNodeType {
-                expected: "input or select tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "A ChoiceFormField can only be created from an input or select tag ({} given).",
+                el.name
+            )));
         }
 
         let mut name = el.get_attr("name").unwrap_or("").to_owned();
@@ -540,8 +532,9 @@ impl ChoiceFormField {
                 "checkbox" => ChoiceType::Checkbox,
                 "radio" => ChoiceType::Radio,
                 _ => {
-                    return Err(Error::InvalidFieldOperation(format!(
-                        "A ChoiceFormField can only be created from an input tag with a type of checkbox or radio (given type is \"{t}\")."
+                    return Err(Error::Logic(format!(
+                        "A ChoiceFormField can only be created from an input tag with a type of checkbox or radio (given type is \"{}\").",
+                        el.get_attr("type").unwrap_or("")
                     )));
                 }
             };
@@ -728,7 +721,7 @@ impl ChoiceFormField {
     /// Returns [`Error::InvalidFieldOperation`] if this field is not a checkbox.
     pub fn tick(&mut self) -> Result<()> {
         if self.choice_type != ChoiceType::Checkbox {
-            return Err(Error::InvalidFieldOperation(format!(
+            return Err(Error::Logic(format!(
                 "You cannot tick \"{}\" as it is not a checkbox ({}).",
                 self.name,
                 self.choice_type.as_str()
@@ -746,7 +739,7 @@ impl ChoiceFormField {
     /// Returns [`Error::InvalidFieldOperation`] if this field is not a checkbox.
     pub fn untick(&mut self) -> Result<()> {
         if self.choice_type != ChoiceType::Checkbox {
-            return Err(Error::InvalidFieldOperation(format!(
+            return Err(Error::Logic(format!(
                 "You cannot untick \"{}\" as it is not a checkbox ({}).",
                 self.name,
                 self.choice_type.as_str()
@@ -795,11 +788,7 @@ impl ChoiceFormField {
 
         for v in &vals {
             if !self.contains_option(v) {
-                return Err(Error::InvalidFieldOperation(format!(
-                    "Input \"{}\" cannot take \"{v}\" as a value (possible values: \"{}\").",
-                    self.name,
-                    self.available_option_values().join("\", \"")
-                )));
+                return Err(self.value_not_an_option(v));
             }
         }
 
@@ -809,7 +798,7 @@ impl ChoiceFormField {
             for v in &vals {
                 let mut matched = None;
                 for (i, opt) in self.options.iter().enumerate() {
-                    if opt.value == *v && !used.contains(&i) {
+                    if php_loose_eq(&opt.value, v) && !used.contains(&i) {
                         used.push(i);
                         matched = Some(i);
                         break;
@@ -823,12 +812,74 @@ impl ChoiceFormField {
             if self.choice_type == ChoiceType::Radio {
                 self.check_radio(&v);
             } else if self.choice_type == ChoiceType::Select {
-                self.selected_option = self.options.iter().position(|o| o.value == v);
+                self.selected_option = self.options.iter().position(|o| php_loose_eq(&o.value, &v));
             }
             self.single_value = Some(v);
         }
 
         Ok(())
+    }
+
+    /// `ChoiceFormField::setValue()` with the array `FormFieldRegistry::set()` passed for a
+    /// choice: one for a field without `multiple` is refused before it is looked at. For a field
+    /// with `multiple`, the values count in their order, and the first that is not one of the
+    /// options stops it; one that is an array itself stops it the same way, where PHP stops with
+    /// a `TypeError` instead. PHP keeps the keys of an array with keys: the port's value for a
+    /// field that takes several values is a list, so it refuses a map, but only once its values
+    /// have passed the test PHP gives them, so that one PHP refuses is refused as PHP refuses it.
+    pub(crate) fn select_values(&mut self, value: FormInputValue) -> Result<()> {
+        if !self.multiple {
+            return Err(Error::InvalidFieldOperation(format!(
+                "The value for \"{}\" cannot be an array.",
+                self.name
+            )));
+        }
+        let (items, keyed) = match value {
+            FormInputValue::List(items) => (items, false),
+            FormInputValue::Map(entries) => (entries.into_values().collect(), true),
+            _ => {
+                return Err(Error::InvalidFieldOperation(format!(
+                    "The value for \"{}\" is a map: a field that takes several values takes a list.",
+                    self.name
+                )));
+            }
+        };
+        let mut values = Vec::with_capacity(items.len());
+        for item in items {
+            let value = match item {
+                FormInputValue::String(string) => string,
+                FormInputValue::Bool(boolean) => {
+                    if boolean {
+                        "1".to_owned()
+                    } else {
+                        String::new()
+                    }
+                }
+                FormInputValue::List(_) | FormInputValue::Map(_) => {
+                    return Err(self.value_not_an_option("an array"));
+                }
+            };
+            if !self.contains_option(&value) {
+                return Err(self.value_not_an_option(&value));
+            }
+            values.push(value);
+        }
+        if keyed {
+            return Err(Error::InvalidFieldOperation(format!(
+                "The value for \"{}\" is a map: a field that takes several values takes a list.",
+                self.name
+            )));
+        }
+        self.select(ChoiceInput::Multiple(values))
+    }
+
+    /// The `InvalidArgumentException` of a value that is not one of the options.
+    fn value_not_an_option(&self, value: &str) -> Error {
+        Error::InvalidFieldOperation(format!(
+            "Input \"{}\" cannot take \"{value}\" as a value (possible values: \"{}\").",
+            self.name,
+            self.available_option_values().join("\", \"")
+        ))
     }
 
     /// Selects option(s) on a `<select>` element by visible normalized text content.
@@ -841,7 +892,7 @@ impl ChoiceFormField {
     /// matches the given text.
     pub fn select_by_text(&mut self, text: impl Into<ChoiceInput>) -> Result<()> {
         if self.choice_type != ChoiceType::Select {
-            return Err(Error::InvalidFieldOperation(format!(
+            return Err(Error::Logic(format!(
                 "You cannot call selectByText() on \"{}\" as it is not a select ({}).",
                 self.name,
                 self.choice_type.as_str()
@@ -895,7 +946,7 @@ impl ChoiceFormField {
     /// the node tag does not match.
     pub fn add_choice(&mut self, node: NodeId) -> Result<()> {
         if !self.multiple && !matches!(self.choice_type, ChoiceType::Radio | ChoiceType::Select) {
-            return Err(Error::InvalidFieldOperation(format!(
+            return Err(Error::Logic(format!(
                 "Unable to add a choice for \"{}\" as it is neither multiple, a radio button nor a select field (type is \"{}\").",
                 self.name,
                 self.choice_type.as_str()
@@ -909,7 +960,7 @@ impl ChoiceFormField {
         };
         let actual = self.doc.node_name(node);
         if actual != expected {
-            return Err(Error::InvalidFieldOperation(format!(
+            return Err(Error::Logic(format!(
                 "Unable to add a choice for \"{}\": expected an \"{expected}\" tag, got \"{actual}\".",
                 self.name
             )));
@@ -942,14 +993,15 @@ impl ChoiceFormField {
         Ok(())
     }
 
+    /// Whether the option values match `value` as PHP's `==` compares them.
     fn contains_option(&self, val: &str) -> bool {
-        self.validation_disabled || self.options.iter().any(|o| o.value == val)
+        self.validation_disabled || self.options.iter().any(|option| php_loose_eq(&option.value, val))
     }
 
     fn check_radio(&mut self, value: &str) {
         self.checked_radio = None;
         for (i, opt) in self.options.iter().enumerate() {
-            if opt.value == value {
+            if php_loose_eq(&opt.value, value) {
                 if self.checked_radio.is_none() {
                     self.checked_radio = Some(i);
                 }
@@ -960,6 +1012,12 @@ impl ChoiceFormField {
             }
         }
     }
+}
+
+/// Whether two option values are equal as PHP's `==` compares them, which `ChoiceFormField`
+/// relies on: `"1"` equals `"1.0"` and `"01"`.
+fn php_loose_eq(first: &str, second: &str) -> bool {
+    smart_strcmp(first, second) == std::cmp::Ordering::Equal
 }
 
 /// `<input type="file">` form field.
@@ -978,23 +1036,20 @@ impl FileFormField {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] or [`Error::InvalidFieldOperation`] if the node is not
-    /// `<input type="file">`.
+    /// Returns [`Error::Logic`] if the node is not `<input type="file">`.
     pub fn new(doc: Arc<Document>, node: NodeId) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "input tag".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
         if el.name != "input" {
-            return Err(Error::InvalidNodeType {
-                expected: "input tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "A FileFormField can only be created from an input tag ({} given).",
+                el.name
+            )));
         }
         let t = el.get_attr("type").unwrap_or("").to_ascii_lowercase();
         if t != "file" {
-            return Err(Error::InvalidFieldOperation(format!(
-                "A FileFormField can only be created from an input tag with a type of file (given type is \"{t}\")."
+            return Err(Error::Logic(format!(
+                "A FileFormField can only be created from an input tag with a type of file (given type is \"{}\").",
+                el.get_attr("type").unwrap_or("")
             )));
         }
         let name = el.get_attr("name").unwrap_or("").to_owned();

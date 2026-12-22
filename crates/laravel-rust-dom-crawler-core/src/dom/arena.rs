@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::dom::names::is_xml_name;
 use crate::error::{Error, Result};
 use crate::limits::Limits;
 
@@ -18,6 +19,106 @@ impl NodeId {
         self.0
     }
 }
+
+/// A node in a [`Crawler`](crate::Crawler)'s list: a node of the document, or an attribute of an
+/// element.
+///
+/// XPath queries return attributes as nodes of their own, so a crawler can list them:
+/// `evaluate("//a/@href")` gives one attribute node per link. PHP's crawler holds them as `DOMAttr`
+/// nodes. A crawler never lists a namespace node: PHP's crawler gives none for the nodes of the
+/// `namespace` axis, and neither does this one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum CrawlerNode {
+    /// An element, text, comment or other node of the document.
+    Node(NodeId),
+    /// The attribute at `index` of the element `owner`.
+    Attribute {
+        /// The element that owns the attribute.
+        owner: NodeId,
+        /// The attribute's position among its owner's attributes.
+        index: usize,
+    },
+    /// The namespace node at `index` of the [`Document::namespaces_in_scope`] list of the element
+    /// `owner`: one of the XPath `namespace` axis, which only an expression being evaluated sees.
+    Namespace {
+        /// The element whose namespace it is.
+        owner: NodeId,
+        /// Its place among the namespaces in scope on the owner.
+        index: usize,
+    },
+}
+
+impl CrawlerNode {
+    /// The document node, when this is one and not an attribute.
+    #[must_use]
+    pub const fn node_id(self) -> Option<NodeId> {
+        match self {
+            Self::Node(id) => Some(id),
+            Self::Attribute { .. } | Self::Namespace { .. } => None,
+        }
+    }
+
+    /// The element this is, when it is an element node.
+    #[must_use]
+    pub fn element(self, doc: &Document) -> Option<&ElementData> {
+        match self {
+            Self::Node(id) => doc.element(id),
+            Self::Attribute { .. } | Self::Namespace { .. } => None,
+        }
+    }
+
+    /// The attribute this is, when it is an attribute node.
+    #[must_use]
+    pub fn attribute(self, doc: &Document) -> Option<&Attr> {
+        match self {
+            Self::Node(_) | Self::Namespace { .. } => None,
+            Self::Attribute { owner, index } => doc.element(owner).and_then(|el| el.attrs.get(index)),
+        }
+    }
+
+    /// The namespace node this is, when it is one: its prefix (`None` for the default namespace)
+    /// and its URI.
+    #[must_use]
+    pub fn namespace(self, doc: &Document) -> Option<(Option<&str>, &str)> {
+        match self {
+            Self::Node(_) | Self::Attribute { .. } => None,
+            Self::Namespace { owner, index } => doc.namespaces_in_scope(owner).get(index).copied(),
+        }
+    }
+
+    /// The DOM `nodeName`: `#text`, `#comment`, the tag name, or the attribute's qualified name.
+    #[must_use]
+    pub fn node_name(self, doc: &Document) -> &str {
+        match self {
+            Self::Node(id) => doc.node_name(id),
+            Self::Attribute { owner, index } => doc
+                .element(owner)
+                .and_then(|el| el.attrs.get(index))
+                .map_or("", |attr| attr.name.as_str()),
+            Self::Namespace { .. } => self.namespace(doc).map_or("", |(prefix, _)| prefix.unwrap_or("")),
+        }
+    }
+
+    /// The `nodeValue`: the text content of a node, or the value of an attribute.
+    #[must_use]
+    pub fn value(self, doc: &Document) -> String {
+        match self {
+            Self::Node(id) => doc.text_content(id),
+            Self::Attribute { owner, index } => doc
+                .element(owner)
+                .and_then(|el| el.attrs.get(index))
+                .map_or_else(String::new, |attr| attr.value.clone()),
+            Self::Namespace { .. } => self
+                .namespace(doc)
+                .map_or_else(String::new, |(_, uri)| uri.to_owned()),
+        }
+    }
+}
+
+/// The namespace of the `xml` prefix, which an XML document and `DOMDocument::setAttribute()` bind
+/// without a declaration.
+pub(crate) const XML_NAMESPACE_URI: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// An attribute on an element node.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,15 +153,32 @@ pub struct ElementData {
 }
 
 impl ElementData {
-    /// Returns whether this element has an attribute with the given qualified name.
+    /// Returns whether this element has an attribute with the given qualified name, as PHP's
+    /// `DOMElement::hasAttribute()` sees it.
     #[must_use]
     pub fn has_attr(&self, name: &str) -> bool {
-        self.attrs.iter().any(|a| a.name == name)
+        self.get_attr(name).is_some()
     }
 
     /// Returns the value of the attribute with the given qualified name, if present.
+    ///
+    /// This is what PHP's `DOMElement::getAttribute()` returns, which answers for namespace
+    /// declarations too: `xmlns` gives the URI of a default namespace declared on this element,
+    /// and `xmlns:prefix` the URI declared under that prefix. The XPath attribute axis does not
+    /// see declarations; in an HTML document `xmlns:prefix` is an ordinary attribute there.
     #[must_use]
     pub fn get_attr(&self, name: &str) -> Option<&str> {
+        let declared = match name {
+            "xmlns" => Some(None),
+            _ => name.strip_prefix("xmlns:").map(Some),
+        };
+        if let Some(prefix) = declared {
+            return self
+                .ns_decls
+                .iter()
+                .find(|(declared, _)| declared.as_deref() == prefix)
+                .map(|(_, uri)| uri.as_str());
+        }
         self.attrs
             .iter()
             .find(|a| a.name == name)
@@ -113,6 +231,9 @@ pub struct Document {
     root: NodeId,
     doc_element: Option<NodeId>,
     limits: Limits,
+    /// Whether `outer_html()` writes characters beyond ASCII as `&#xHH;`: libxml2 does so for an
+    /// XML document whose declaration names no encoding.
+    numeric_char_refs: bool,
 }
 
 impl Document {
@@ -130,7 +251,13 @@ impl Document {
             root: NodeId(0),
             doc_element: None,
             limits,
+            numeric_char_refs: false,
         }
+    }
+
+    /// Makes `outer_html()` write characters beyond ASCII as `&#xHH;`; see the field.
+    pub(crate) fn set_numeric_char_refs(&mut self, yes: bool) {
+        self.numeric_char_refs = yes;
     }
 
     /// Unique identifier for this document instance (used to reject cross-document node attachment).
@@ -247,6 +374,64 @@ impl Document {
         }
     }
 
+    /// Drops what PHP's `DOMDocument` refuses to hold when Symfony copies an HTML5 tree into it
+    /// with `createElement()` and `setAttribute()`: an element whose tag name is not an XML name
+    /// (with its whole subtree), and an attribute whose name is not.
+    pub(crate) fn drop_invalid_names(&mut self) {
+        let invalid: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| matches!(&node.kind, NodeKind::Element(el) if !is_xml_name(&el.name)))
+            .map(|(index, _)| NodeId(index))
+            .collect();
+        for id in invalid {
+            self.detach(id);
+        }
+        for node in &mut self.nodes {
+            if let NodeKind::Element(el) = &mut node.kind {
+                el.attrs.retain(|attr| is_xml_name(&attr.name));
+            }
+        }
+    }
+
+    /// Keeps a default `xmlns` declaration only where it changes the default namespace in scope.
+    ///
+    /// This is what PHP's `DOMElement::setAttribute()` does when Symfony copies an HTML5 tree
+    /// into a `DOMDocument`: on an element whose ancestors already declare that URI as the
+    /// default namespace, `xmlns="…"` leaves nothing behind, neither a declaration nor an
+    /// attribute. A declaration with a prefix is an attribute there and stays.
+    pub(crate) fn drop_redeclared_default_namespaces(&mut self) {
+        let mut stack: Vec<(NodeId, Option<String>)> = Vec::new();
+        stack.extend(
+            self.nodes[self.root.0]
+                .children
+                .iter()
+                .rev()
+                .map(|&child| (child, None)),
+        );
+        while let Some((id, inherited)) = stack.pop() {
+            let Some(node) = self.nodes.get_mut(id.0) else {
+                continue;
+            };
+            let NodeKind::Element(el) = &mut node.kind else {
+                continue;
+            };
+            if let Some(uri) = &inherited {
+                el.ns_decls
+                    .retain(|(prefix, declared)| prefix.is_some() || declared != uri);
+            }
+            let default = el
+                .ns_decls
+                .iter()
+                .rev()
+                .find(|(prefix, _)| prefix.is_none())
+                .map(|(_, uri)| uri.clone())
+                .or(inherited);
+            stack.extend(node.children.iter().rev().map(|&child| (child, default.clone())));
+        }
+    }
+
     /// Moves all children of `from` to `to`.
     pub(crate) fn reparent_children(&mut self, from: NodeId, to: NodeId) {
         let children = match self.nodes.get_mut(from.0) {
@@ -316,6 +501,40 @@ impl Document {
         self.nodes.get(id.0).and_then(|n| n.parent)
     }
 
+    /// Returns the namespaces in scope on the element `id`, as libxml2's `xmlGetNsList()` lists
+    /// them for the XPath `namespace` axis: the prefix (`None` for the default namespace) and its
+    /// URI. The `xml` prefix comes first; then what the ancestors declare, from the outermost in,
+    /// and the element itself last, each one's declarations from the last to the first. A
+    /// declaration that takes the place of an earlier one for its prefix moves to the end: with
+    /// `xmlns="urn:a" xmlns:b="urn:b"` on a root, the root reads `[xml, b, ""]`, and a child of it
+    /// that declares `xmlns:c="urn:c"` reads `[xml, b, "", c]`.
+    #[must_use]
+    pub fn namespaces_in_scope(&self, id: NodeId) -> Vec<(Option<&str>, &str)> {
+        let mut chain = Vec::new();
+        let mut current = Some(id);
+        while let Some(at) = current {
+            chain.push(at);
+            current = self.parent(at);
+        }
+        let mut list: Vec<(Option<&str>, &str)> = vec![(Some("xml"), XML_NAMESPACE_URI)];
+        for &element in chain.iter().rev() {
+            let Some(declarations) = self.element(element).map(|el| &el.ns_decls) else {
+                continue;
+            };
+            for (prefix, uri) in declarations.iter().rev() {
+                let prefix = prefix.as_deref();
+                if prefix == Some("xml") {
+                    continue;
+                }
+                if let Some(place) = list.iter().position(|(listed, _)| *listed == prefix) {
+                    list.remove(place);
+                }
+                list.push((prefix, uri.as_str()));
+            }
+        }
+        list
+    }
+
     /// Returns the topmost ancestor of `id` (the document root unless detached).
     #[must_use]
     pub fn root_of(&self, mut id: NodeId) -> NodeId {
@@ -323,6 +542,20 @@ impl Document {
             id = parent;
         }
         id
+    }
+
+    /// The class PHP's `get_debug_type()` reports for a node of `id`: `DOMElement`, `DOMText`, ...
+    #[must_use]
+    pub fn php_node_type(&self, id: NodeId) -> &'static str {
+        match self.nodes.get(id.0).map(|n| &n.kind) {
+            Some(NodeKind::Document) => "DOMDocument",
+            Some(NodeKind::Element(_)) => "DOMElement",
+            Some(NodeKind::Text(_)) => "DOMText",
+            Some(NodeKind::CData(_)) => "DOMCdataSection",
+            Some(NodeKind::Comment(_)) => "DOMComment",
+            Some(NodeKind::ProcessingInstruction { .. }) => "DOMProcessingInstruction",
+            None => "null",
+        }
     }
 
     /// Returns the DOM `nodeName` of `id`.
@@ -372,6 +605,58 @@ impl Document {
         out
     }
 
+    /// The HTML of an attribute node, as `Crawler::html()` shows it: its value, escaped as text.
+    pub(crate) fn attribute_html(&self, owner: NodeId, index: usize) -> String {
+        let mut out = String::new();
+        if let Some(attr) = self.element(owner).and_then(|el| el.attrs.get(index)) {
+            escape_text(&attr.value, self.numeric_char_refs, &mut out);
+        }
+        out
+    }
+
+    /// The outer HTML of an attribute node, as `Crawler::outerHtml()` shows it: a space, the
+    /// qualified name and the quoted value.
+    pub(crate) fn attribute_outer_html(&self, owner: NodeId, index: usize) -> String {
+        match self.element(owner).and_then(|el| el.attrs.get(index)) {
+            Some(attr) => {
+                let mut out = format!(" {}", attr.name);
+                if !is_boolean_attribute(&attr.name) {
+                    let is_url = self
+                        .element(owner)
+                        .is_some_and(|el| is_url_attribute(&attr.name, &el.name));
+                    write_attribute_value(&attr.value, is_url, self.numeric_char_refs, &mut out);
+                }
+                out
+            }
+            None => String::new(),
+        }
+    }
+
+    /// The HTML of a namespace node, as `Crawler::html()` shows it: its URI, escaped as text.
+    pub(crate) fn namespace_html(&self, owner: NodeId, index: usize) -> String {
+        let mut out = String::new();
+        if let Some((_, uri)) = self.namespaces_in_scope(owner).get(index) {
+            escape_text(uri, self.numeric_char_refs, &mut out);
+        }
+        out
+    }
+
+    /// The outer HTML of a namespace node, as `Crawler::outerHtml()` shows it: its declaration.
+    pub(crate) fn namespace_outer_html(&self, owner: NodeId, index: usize) -> String {
+        match self.namespaces_in_scope(owner).get(index) {
+            Some((prefix, uri)) => {
+                let mut out = String::from(" xmlns");
+                if let Some(prefix) = prefix {
+                    out.push(':');
+                    out.push_str(prefix);
+                }
+                write_attribute_value(uri, false, self.numeric_char_refs, &mut out);
+                out
+            }
+            None => String::new(),
+        }
+    }
+
     /// Returns the inner HTML of `id` (serialized children), matching `Crawler::html()`.
     #[must_use]
     pub fn inner_html(&self, id: NodeId) -> String {
@@ -393,6 +678,7 @@ impl Document {
         out
     }
 
+    /// Writes `id` as libxml2's `htmlNodeDumpFormatOutput()` writes it for `DOMDocument::saveHTML()`.
     fn serialize_node(&self, start: NodeId, out: &mut String) {
         enum Action<'a> {
             Enter(NodeId),
@@ -418,24 +704,18 @@ impl Document {
                             }
                         }
                         NodeKind::Text(t) => {
+                            // The text of a script or style element is written as it is.
                             let parent_is_raw = node.parent.and_then(|p| self.element(p)).is_some_and(|el| {
-                                self.is_html
-                                    && matches!(
-                                        el.name.as_str(),
-                                        "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes"
-                                    )
+                                el.name.eq_ignore_ascii_case("script")
+                                    || el.name.eq_ignore_ascii_case("style")
                             });
                             if parent_is_raw {
                                 out.push_str(t);
                             } else {
-                                escape_html_text(t, out);
+                                escape_text(t, self.numeric_char_refs, out);
                             }
                         }
-                        NodeKind::CData(t) => {
-                            out.push_str("<![CDATA[");
-                            out.push_str(t);
-                            out.push_str("]]>");
-                        }
+                        NodeKind::CData(t) => out.push_str(t),
                         NodeKind::Comment(c) => {
                             out.push_str("<!--");
                             out.push_str(c);
@@ -448,23 +728,35 @@ impl Document {
                                 out.push(' ');
                                 out.push_str(data);
                             }
-                            out.push_str("?>");
+                            out.push('>');
                         }
                         NodeKind::Element(el) => {
                             out.push('<');
                             out.push_str(&el.name);
+                            for (prefix, uri) in &el.ns_decls {
+                                out.push_str(" xmlns");
+                                if let Some(prefix) = prefix {
+                                    out.push(':');
+                                    out.push_str(prefix);
+                                }
+                                write_quoted(uri, self.is_html, out);
+                            }
                             for attr in &el.attrs {
                                 out.push(' ');
                                 out.push_str(&attr.name);
-                                out.push_str("=\"");
-                                escape_html_attr(&attr.value, out);
-                                out.push('"');
+                                if is_boolean_attribute(&attr.name) {
+                                    continue;
+                                }
+                                let is_url = is_url_attribute(&attr.name, &el.name);
+                                write_attribute_value(&attr.value, is_url, self.numeric_char_refs, out);
                             }
                             out.push('>');
-                            if self.is_html && is_html_void_element(&el.name) {
-                                continue;
+                            // A void element has no end tag, and an empty `li` loses its own.
+                            let has_end_tag = !is_void_element(&el.name)
+                                && !(node.children.is_empty() && el.name.eq_ignore_ascii_case("li"));
+                            if has_end_tag {
+                                stack.push(Action::Close(&el.name));
                             }
-                            stack.push(Action::Close(&el.name));
                             for &child in node.children.iter().rev() {
                                 stack.push(Action::Enter(child));
                             }
@@ -475,17 +767,19 @@ impl Document {
         }
     }
 
-    /// Finds the first element in document order with matching `id` attribute.
+    /// Finds the first element in document order with `name` attribute equal to `value`.
+    ///
+    /// An empty value matches nothing.
     #[must_use]
-    pub fn get_element_by_id(&self, target_id: &str) -> Option<NodeId> {
-        if target_id.is_empty() {
+    fn get_element_by_attribute(&self, name: &str, value: &str) -> Option<NodeId> {
+        if value.is_empty() {
             return None;
         }
         let mut stack = vec![self.root];
         while let Some(id) = stack.pop() {
             if let Some(node) = self.nodes.get(id.0) {
                 if let NodeKind::Element(el) = &node.kind
-                    && el.get_attr("id") == Some(target_id)
+                    && el.get_attr(name) == Some(value)
                 {
                     return Some(id);
                 }
@@ -495,6 +789,21 @@ impl Document {
             }
         }
         None
+    }
+
+    /// Finds the first element in document order whose `id` attribute is `target_id`, as PHP's
+    /// `DOMDocument::getElementById()` does when no attribute is declared as an ID.
+    #[must_use]
+    pub fn get_element_by_id(&self, target_id: &str) -> Option<NodeId> {
+        self.get_element_by_attribute("id", target_id)
+    }
+
+    /// Finds the first element in document order whose `xml:id` attribute is `target_id`: the only
+    /// attribute libxml2 treats as an ID in documents without a DTD, so the only one XPath's
+    /// `id()` can find.
+    #[must_use]
+    pub fn get_element_by_xml_id(&self, target_id: &str) -> Option<NodeId> {
+        self.get_element_by_attribute("xml:id", target_id)
     }
 
     /// Looks up the namespace URI in scope for `prefix` on `node` or its ancestors.
@@ -571,50 +880,286 @@ pub fn normalize_whitespace(input: &str) -> String {
     out
 }
 
-fn escape_html_text(text: &str, out: &mut String) {
+/// The element names libxml2's HTML 4.0 table declares without an end tag.
+const VOID_ELEMENTS: [&str; 13] = [
+    "area", "base", "basefont", "br", "col", "frame", "hr", "img", "input", "isindex", "link", "meta",
+    "param",
+];
+
+/// The attribute names `htmlIsBooleanAttr()` knows: libxml2 writes them without a value.
+const BOOLEAN_ATTRIBUTES: [&str; 13] = [
+    "checked", "compact", "declare", "defer", "disabled", "ismap", "multiple", "nohref", "noresize",
+    "noshade", "nowrap", "readonly", "selected",
+];
+
+fn is_void_element(name: &str) -> bool {
+    VOID_ELEMENTS.iter().any(|void| name.eq_ignore_ascii_case(void))
+}
+
+fn is_boolean_attribute(name: &str) -> bool {
+    BOOLEAN_ATTRIBUTES
+        .iter()
+        .any(|boolean| name.eq_ignore_ascii_case(boolean))
+}
+
+/// Whether libxml2 percent-escapes the value of this attribute of `element` as a URI: that of
+/// `href`, `src` and `action`, and the `name` of an `a` element.
+fn is_url_attribute(name: &str, element: &str) -> bool {
+    ["href", "src", "action"]
+        .iter()
+        .any(|url| name.eq_ignore_ascii_case(url))
+        || (element.eq_ignore_ascii_case("a") && name.eq_ignore_ascii_case("name"))
+}
+
+/// `=` and `value` in quotes, as PHP writes the URI of a namespace declaration: `saveHTML()`
+/// writes the URI as it is, `saveXML()` escapes `&`, as `&#38;`. As for an attribute value, one
+/// with double quotes but no single quote goes in single quotes.
+fn write_quoted(value: &str, is_html: bool, out: &mut String) {
+    let quote = if value.contains('"') && !value.contains('\'') {
+        '\''
+    } else {
+        '"'
+    };
+    out.push('=');
+    out.push(quote);
+    for ch in value.chars() {
+        match ch {
+            '&' if !is_html => out.push_str("&#38;"),
+            '"' if quote == '"' => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    out.push(quote);
+}
+
+/// `=` and `value` in quotes, as libxml2's `htmlAttrDumpOutput()` writes an attribute value.
+///
+/// `<`, `>` and `&` become entities, a carriage return `&#13;`, and a C0 control character other
+/// than tab, line feed and carriage return nothing. A value with double quotes but
+/// no single quote goes in single quotes, so its double quotes stay as they are; any other value
+/// goes in double quotes, with `&quot;`. A URI attribute loses its leading blanks and is
+/// percent-escaped like a URI, characters beyond ASCII included unless `numeric_char_refs` makes
+/// them `&#xHH;`; as that takes care of its double quotes, it always goes in double quotes.
+fn write_attribute_value(mut value: &str, is_url: bool, numeric_char_refs: bool, out: &mut String) {
+    let quote = if !is_url && value.contains('"') && !value.contains('\'') {
+        '\''
+    } else {
+        '"'
+    };
+    out.push('=');
+    out.push(quote);
+    if is_url {
+        value = value.trim_start_matches([' ', '\t', '\n', '\r']);
+    }
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#13;"),
+            _ if is_dropped_control(ch) => {}
+            _ if !ch.is_ascii() && numeric_char_refs => push_char_ref(ch, out),
+            _ if is_url && is_uri_escaped(ch) => percent_encode(ch, out),
+            '"' if quote == '"' => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    out.push(quote);
+}
+
+/// Whether libxml2's `xmlEncodeEntitiesInternal()` leaves `ch` out of what it writes: a C0
+/// control character other than the tab, the line feed and the carriage return. The content of
+/// `script` and `style` elements is written as it is, and keeps them.
+fn is_dropped_control(ch: char) -> bool {
+    matches!(ch, '\x01'..='\x08' | '\x0B' | '\x0C' | '\x0E'..='\x1F')
+}
+
+/// Whether `xmlURIEscapeStr()` percent-escapes `ch` in a URI attribute: blanks and other controls,
+/// the characters that have no place in a URI, and everything beyond ASCII.
+fn is_uri_escaped(ch: char) -> bool {
+    ch.is_control()
+        || !ch.is_ascii()
+        || matches!(
+            ch,
+            ' ' | '"' | '$' | '[' | '\\' | ']' | '^' | '`' | '{' | '|' | '}'
+        )
+}
+
+/// The hexadecimal digits libxml2 writes: uppercase.
+const HEX_DIGITS: [char; 16] = [
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F',
+];
+
+fn percent_encode(ch: char, out: &mut String) {
+    let mut buffer = [0u8; 4];
+    for byte in ch.encode_utf8(&mut buffer).bytes() {
+        out.push('%');
+        out.push(HEX_DIGITS[usize::from(byte >> 4)]);
+        out.push(HEX_DIGITS[usize::from(byte & 0xF)]);
+    }
+}
+
+/// `&#xHH;` for a character, without leading zeros.
+fn push_char_ref(ch: char, out: &mut String) {
+    let mut digits = [HEX_DIGITS[0]; 6];
+    let mut value = u32::from(ch);
+    let mut count = 0;
+    while value > 0 {
+        digits[count] = HEX_DIGITS[(value & 0xF) as usize];
+        count += 1;
+        value >>= 4;
+    }
+    out.push_str("&#x");
+    for &digit in digits[..count].iter().rev() {
+        out.push(digit);
+    }
+    out.push(';');
+}
+
+/// Text as libxml2's `xmlEncodeEntitiesInternal()` escapes it: `<`, `>` and `&` as entities, a
+/// carriage return as `&#13;`, a C0 control character other than tab, line feed and carriage
+/// return left out, and characters beyond ASCII as `&#xHH;` when `numeric_char_refs`.
+fn escape_text(text: &str, numeric_char_refs: bool, out: &mut String) {
     for ch in text.chars() {
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
+            '\r' => out.push_str("&#13;"),
+            _ if is_dropped_control(ch) => {}
+            _ if !ch.is_ascii() && numeric_char_refs => push_char_ref(ch, out),
             _ => out.push(ch),
         }
     }
 }
 
-fn escape_html_attr(value: &str, out: &mut String) {
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '"' => out.push_str("&quot;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(ch),
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::{Document, NodeId, NodeKind, XML_NAMESPACE_URI};
+    use crate::dom::html::parse_html_str;
+    use crate::dom::xml::parse_xml;
+    use crate::limits::Limits;
 
-fn is_html_void_element(name: &str) -> bool {
-    matches!(
-        name,
-        "area"
-            | "base"
-            | "basefont"
-            | "bgsound"
-            | "br"
-            | "col"
-            | "embed"
-            | "frame"
-            | "hr"
-            | "img"
-            | "input"
-            | "isindex"
-            | "keygen"
-            | "link"
-            | "meta"
-            | "param"
-            | "source"
-            | "track"
-            | "wbr"
-    )
+    fn element_named(doc: &Document, local_name: &str) -> NodeId {
+        doc.nodes
+            .iter()
+            .enumerate()
+            .find(|(_, node)| matches!(&node.kind, NodeKind::Element(element) if element.local_name == local_name))
+            .map(|(index, _)| NodeId(index))
+            .expect("the element is in the document")
+    }
+
+    fn namespaces(doc: &Document, local_name: &str) -> Vec<(Option<String>, String)> {
+        doc.namespaces_in_scope(element_named(doc, local_name))
+            .into_iter()
+            .map(|(prefix, uri)| (prefix.map(str::to_owned), uri.to_owned()))
+            .collect()
+    }
+
+    /// The order of libxml2's `xmlGetNsList()`, which PHP's `namespace` axis shows: `xml` first,
+    /// each ancestor's declarations from the last to the first, and a redeclared prefix last.
+    #[test]
+    fn namespaces_in_scope_as_libxml2_lists_them() {
+        let doc = parse_xml(
+            "<r xmlns=\"urn:d\" xmlns:q=\"urn:q\"><a xmlns:z=\"urn:z\" xmlns:q=\"urn:q2\" xmlns=\"urn:d2\"/><b xmlns=\"\"><c xmlns:h=\"urn:h\"/></b></r>",
+            &Limits::new(),
+        )
+        .expect("the XML parses");
+        let xml = (Some("xml".to_owned()), XML_NAMESPACE_URI.to_owned());
+        let q = |uri: &str| (Some("q".to_owned()), uri.to_owned());
+        let default = |uri: &str| (None, uri.to_owned());
+        assert_eq!(namespaces(&doc, "r"), [xml.clone(), q("urn:q"), default("urn:d")]);
+        // Each of the element's declarations takes the earlier one's prefix and moves to the end.
+        assert_eq!(
+            namespaces(&doc, "a"),
+            [
+                xml.clone(),
+                default("urn:d2"),
+                q("urn:q2"),
+                (Some("z".to_owned()), "urn:z".to_owned()),
+            ]
+        );
+        // The empty default namespace of `b` takes the outer one's place, after `q`.
+        assert_eq!(
+            namespaces(&doc, "c"),
+            [
+                xml,
+                q("urn:q"),
+                default(""),
+                (Some("h".to_owned()), "urn:h".to_owned())
+            ]
+        );
+    }
+
+    /// In an HTML document only a default `xmlns` attribute declares a namespace, as PHP's
+    /// `DOMElement::setAttribute()` takes it: a declaration with a prefix stays an attribute.
+    #[test]
+    fn namespaces_in_scope_of_html_elements() {
+        let doc = parse_html_str(
+            "<div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\"></p><q></q></div>",
+            &Limits::new(),
+        )
+        .expect("the HTML parses");
+        let xml = (Some("xml".to_owned()), XML_NAMESPACE_URI.to_owned());
+        let default = |uri: &str| (None, uri.to_owned());
+        assert_eq!(namespaces(&doc, "div"), [xml.clone(), default("urn:d")]);
+        assert_eq!(namespaces(&doc, "p"), [xml.clone(), default("urn:p")]);
+        // `q` has the default namespace of its parent in scope.
+        assert_eq!(namespaces(&doc, "q"), [xml, default("urn:d")]);
+    }
+
+    /// A default `xmlns` whose URI is already the default namespace in scope leaves nothing on
+    /// the element: PHP's `setAttribute()` declares a namespace only once per scope.
+    #[test]
+    fn default_xmlns_declared_in_scope_again_is_dropped() {
+        let doc = parse_html_str(
+            "<div xmlns=\"urn:d\"><p xmlns=\"urn:d\"></p><q xmlns=\"urn:q\"><b xmlns=\"urn:d\"></b><i xmlns=\"urn:q\"></i></q></div><r xmlns=\"urn:d\"></r>",
+            &Limits::new(),
+        )
+        .expect("the HTML parses");
+        let xml = (Some("xml".to_owned()), XML_NAMESPACE_URI.to_owned());
+        let default = |uri: &str| (None, uri.to_owned());
+        assert_eq!(namespaces(&doc, "p"), [xml.clone(), default("urn:d")]);
+        assert_eq!(namespaces(&doc, "b"), [xml.clone(), default("urn:d")]);
+        assert_eq!(namespaces(&doc, "i"), [xml.clone(), default("urn:q")]);
+        assert_eq!(namespaces(&doc, "r"), [xml, default("urn:d")]);
+        assert_eq!(
+            doc.outer_html(doc.root),
+            "<html><head></head><body><div xmlns=\"urn:d\"><p></p><q xmlns=\"urn:q\"><b xmlns=\"urn:d\"></b><i></i></q></div><r xmlns=\"urn:d\"></r></body></html>"
+        );
+        assert_eq!(
+            doc.element(element_named(&doc, "p"))
+                .and_then(|el| el.get_attr("xmlns")),
+            None
+        );
+        assert_eq!(
+            doc.element(element_named(&doc, "b"))
+                .and_then(|el| el.get_attr("xmlns")),
+            Some("urn:d")
+        );
+    }
+
+    /// `htmlAttrDumpOutput()` puts an attribute value with double quotes and no single quote in
+    /// single quotes; as a URI attribute has its double quotes percent-escaped first, it always
+    /// goes in double quotes.
+    #[test]
+    fn attribute_values_in_double_quotes_unless_they_hold_one() {
+        let doc = parse_html_str(
+            "<body><a href='a\"b'></a><p title='a\"b'></p><p title=\"a'b\"></p><p title=\"a&quot;b'c\"></p><a href=\"a'b\"></a></body>",
+            &Limits::new(),
+        )
+        .expect("the HTML parses");
+        let body = doc.node(element_named(&doc, "body")).expect("the body");
+        let serialized: Vec<String> = body.children.iter().map(|&id| doc.outer_html(id)).collect();
+        assert_eq!(
+            serialized,
+            [
+                "<a href=\"a%22b\"></a>",
+                "<p title='a\"b'></p>",
+                "<p title=\"a'b\"></p>",
+                "<p title=\"a&quot;b'c\"></p>",
+                "<a href=\"a'b\"></a>",
+            ]
+        );
+    }
 }

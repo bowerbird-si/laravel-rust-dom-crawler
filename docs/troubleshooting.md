@@ -20,6 +20,12 @@ Common errors returned by `laravel-rust-dom-crawler`, why they happen, and how t
 - **Cause:** To block XXE and entity expansion attacks, `roxmltree` parses XML with `allow_dtd = false` and rejects any `<!DOCTYPE ...>` declaration.
 - **Fix:** Strip or reject untrusted DTD declarations upstream, or parse HTML documents via `Crawler::from_html` (HTML5 `<!doctype html>` is accepted by `html5ever`).
 
+## Text of another charset comes out garbled, or `Error::XmlParse: Unsupported encoding`
+
+- **Symptom:** Characters of a page or feed that is not UTF-8 come out wrong, or XML with `encoding="UTF-7"` fails with `Error::XmlParse("Unsupported encoding 'UTF-7'.")`.
+- **Cause:** `Crawler::from_html` and `add_xml_content` take text that was decoded already, so bytes in another charset have to go through `Crawler::from_bytes`, `add_content_bytes`, `add_html_bytes` or `add_xml_bytes`. The XML decoders are those of the Encoding Standard, and PHP can read more through libxml2.
+- **Fix:** Hand the bytes to `Crawler::from_bytes(bytes, content_type, uri, base_href)`: the charset is then found as Symfony finds it, from `<meta charset>` for HTML and from the declaration or a byte order mark for XML. Decode an encoding the standard does not know, such as UTF-7, before calling `add_xml_content`.
+
 ## `Error::UnknownNamespacePrefix`
 
 - **Symptom:** `filter_xpath("//dc:creator")` or `evaluate("//atom:title")` returns `Err(Error::UnknownNamespacePrefix("dc"))`.

@@ -118,3 +118,45 @@ pub(crate) enum Expr {
         args: Vec<Expr>,
     },
 }
+
+impl Expr {
+    /// Whether the expression reads nothing of the context it is evaluated in: neither the
+    /// context node, nor its position or size, nor what a function takes from it when it is
+    /// called without an argument. Such an expression answers the same everywhere in a document,
+    /// so it is evaluated once, however many context nodes it is evaluated for.
+    pub(crate) fn is_context_free(&self) -> bool {
+        match self {
+            Self::Literal(_) | Self::Number(_) => true,
+            // An absolute path and a filter expression give a context of their own to all they hold.
+            Self::Path { absolute: true, .. } => true,
+            Self::Filter { primary, .. } => primary.is_context_free(),
+            Self::Path { absolute: false, .. } => false,
+            Self::Neg(inner) => inner.is_context_free(),
+            Self::Union(branches) => branches.iter().all(Self::is_context_free),
+            Self::Binary { left, right, .. } => left.is_context_free() && right.is_context_free(),
+            // `lang()` reads the `xml:lang` of the context node, with or without an argument.
+            Self::FunctionCall { name, args } => {
+                name != "lang"
+                    && (!args.is_empty() || !reads_its_context(name))
+                    && args.iter().all(Self::is_context_free)
+            }
+        }
+    }
+}
+
+/// Whether the function `name`, called without an argument, reads its argument from the context
+/// node or its position.
+fn reads_its_context(name: &str) -> bool {
+    matches!(
+        name,
+        "id" | "local-name"
+            | "name"
+            | "namespace-uri"
+            | "normalize-space"
+            | "number"
+            | "string"
+            | "string-length"
+            | "position"
+            | "last"
+    )
+}

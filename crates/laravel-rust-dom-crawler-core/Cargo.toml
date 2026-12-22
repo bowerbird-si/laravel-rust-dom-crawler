@@ -24,7 +24,9 @@ thiserror.workspace = true
 
 [dev-dependencies]
 serde.workspace = true
-serde_json.workspace = true
+# The conformance fixtures carry PHP's floats as 17-digit decimals; reading them as the same
+# double needs the exact parser.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 
 [lints]
 workspace = true

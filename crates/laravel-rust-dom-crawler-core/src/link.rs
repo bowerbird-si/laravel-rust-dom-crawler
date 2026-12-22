@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::dom::{Document, NodeId};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, not_an_element};
 use crate::uri::{UriResolver, validate_element_base_uri};
 
 /// Represents an HTML link (`<a>`, `<area>`, or `<link>` element) with URI resolution.
@@ -24,7 +24,7 @@ impl Link {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] if `node` is not an `a`, `area`, or `link` element, or
+    /// Returns [`Error::Logic`] if `node` is not an `a`, `area`, or `link` element, or
     /// [`Error::RelativeUriWithoutBase`] if the element's `href` is relative and `current_uri` is
     /// not an absolute `http`/`file` URL.
     pub fn new(
@@ -33,20 +33,17 @@ impl Link {
         current_uri: Option<String>,
         method: Option<&str>,
     ) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "a, area, or link element".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
 
         if !matches!(el.name.as_str(), "a" | "area" | "link") {
-            return Err(Error::InvalidNodeType {
-                expected: "a, area, or link tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "Unable to navigate from a \"{}\" tag.",
+                el.name
+            )));
         }
 
         let raw_uri = el.get_attr("href").unwrap_or("");
-        validate_element_base_uri(raw_uri, current_uri.as_deref(), "Link")?;
+        validate_element_base_uri(raw_uri, current_uri.as_deref())?;
 
         let method = method
             .filter(|m| !m.is_empty())

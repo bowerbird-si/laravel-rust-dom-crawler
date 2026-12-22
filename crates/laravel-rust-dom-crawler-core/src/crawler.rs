@@ -6,16 +6,17 @@ use std::sync::Arc;
 use indexmap::IndexMap;
 
 use crate::css_selector::{CssSelectorConverter, xpath_literal as css_xpath_literal};
-use crate::dom::html::{detect_charset, parse_html_bytes, parse_html_str};
+use crate::dom::charset::{content_charset, decode_xml};
+use crate::dom::html::{parse_html_bytes, parse_html_str};
 use crate::dom::xml::parse_xml;
-use crate::dom::{Document, NodeId, NodeKind, normalize_whitespace};
+use crate::dom::{CrawlerNode, Document, NodeId, NodeKind, normalize_whitespace};
 use crate::error::{Error, Result};
 use crate::form::{Form, InputValue};
 use crate::image::Image;
 use crate::limits::Limits;
 use crate::link::Link;
 use crate::uri::UriResolver;
-use crate::xpath::{XPathValue, evaluate, find_namespace_prefixes, parse_xpath, relativize_xpath};
+use crate::xpath::{EvalCtx, XPathValue, find_namespace_prefixes, parse_xpath, relativize_xpath};
 
 /// Scalar value returned by [`Crawler::evaluate`] when an XPath expression does not yield nodes.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,8 +47,8 @@ pub enum EvalResult {
 #[derive(Debug, Clone)]
 pub struct Crawler {
     document: Option<Arc<Document>>,
-    nodes: Vec<NodeId>,
-    node_ids: HashSet<NodeId>,
+    nodes: Vec<CrawlerNode>,
+    node_ids: HashSet<CrawlerNode>,
     uri: Option<String>,
     base_href: Option<String>,
     is_html: bool,
@@ -139,8 +140,8 @@ impl Crawler {
         Ok(crawler)
     }
 
-    /// Creates a `Crawler` from raw HTML/XML bytes with charset sniffing (`<meta charset>` /
-    /// UTF-8 / ISO-8859-1 fallback).
+    /// Creates a `Crawler` from raw HTML/XML bytes, reading the charset as
+    /// [`Crawler::add_content_bytes`] does.
     ///
     /// # Errors
     ///
@@ -207,24 +208,24 @@ impl Crawler {
         self.nodes.is_empty()
     }
 
-    /// Returns the [`NodeId`] at `position`, or `None` if out of bounds.
+    /// Returns the node at `position`, or `None` if out of bounds.
     ///
     /// Mirrors `Crawler::getNode($position)`.
     #[must_use]
-    pub fn node(&self, position: usize) -> Option<NodeId> {
+    pub fn node(&self, position: usize) -> Option<CrawlerNode> {
         self.nodes.get(position).copied()
     }
 
-    /// Returns all selected [`NodeId`] handles in order.
+    /// Returns all selected nodes in order.
     #[must_use]
-    pub fn nodes(&self) -> &[NodeId] {
+    pub fn nodes(&self) -> &[CrawlerNode] {
         &self.nodes
     }
 
-    /// Returns an iterator over the selected [`NodeId`] handles.
+    /// Returns an iterator over the selected nodes.
     ///
     /// Mirrors `Crawler::getIterator()`.
-    pub fn iter(&self) -> std::slice::Iter<'_, NodeId> {
+    pub fn iter(&self) -> std::slice::Iter<'_, CrawlerNode> {
         self.nodes.iter()
     }
 
@@ -240,36 +241,38 @@ impl Crawler {
         self.add_content_bytes(content.as_bytes(), content_type)
     }
 
-    /// Adds raw HTML or XML bytes with automatic `<meta charset>` and UTF-8 / ISO-8859-1 sniffing.
+    /// Adds HTML or XML bytes, choosing by the content type and reading the charset the way PHP
+    /// does: HTML from its validity as UTF-8 and a `<meta charset>` tag, XML from a byte order mark
+    /// and the encoding its declaration names. As in PHP, the label of the first `<meta …
+    /// charset=…>` is replaced by the charset that wins when it is not kept.
+    ///
+    /// Mirrors `Crawler::addContent($content, $type)`: without a type, content that starts with
+    /// `<?xml` is XML and anything else HTML. A type counts as XML when its first `xml` or `html`
+    /// is a lowercase `xml`, as PHP's `preg_match('/(x|ht)ml/i', $type, $m)` and `'x' === $m[1]`
+    /// read it; any other type is ignored.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::XmlParse`] or [`Error::LimitExceeded`].
+    /// Returns [`Error::XmlParse`] for XML that is not well-formed, names an encoding that is not
+    /// supported, or holds a byte outside its encoding, and [`Error::LimitExceeded`] over a limit.
     pub fn add_content_bytes(&mut self, bytes: &[u8], content_type: Option<&str>) -> Result<()> {
-        let effective_type = match content_type {
-            Some(t) if !t.is_empty() => t,
-            _ => {
-                if bytes.starts_with(b"<?xml") {
-                    "application/xml"
-                } else {
-                    "text/html"
-                }
-            }
-        };
-
-        let lower_type = effective_type.to_ascii_lowercase();
-        let is_xml = lower_type.contains("xml");
-        let is_html = lower_type.contains("html");
-        if !is_xml && !is_html {
-            return Ok(());
-        }
-
-        let charset = detect_charset(bytes);
-        if is_xml && !lower_type.contains("html") {
-            let xml_str = String::from_utf8_lossy(bytes);
-            self.add_xml_content(&xml_str)
+        let default_type = if bytes.starts_with(b"<?xml") {
+            "application/xml"
         } else {
-            self.add_html_bytes(bytes, &charset)
+            "text/html"
+        };
+        // `if (!$type)`: an empty string and "0" are no type.
+        let content_type = content_type
+            .filter(|t| !t.is_empty() && *t != "0")
+            .unwrap_or(default_type);
+        let Some(is_xml) = is_xml_type(content_type) else {
+            return Ok(());
+        };
+        let (charset, content) = content_charset(bytes);
+        if is_xml {
+            self.add_xml_bytes(&content)
+        } else {
+            self.add_html_bytes(&content, &charset)
         }
     }
 
@@ -289,7 +292,9 @@ impl Crawler {
         self.attach_html_document(doc)
     }
 
-    /// Adds raw HTML bytes decoded with `charset` and resolves any `<base href>` tag.
+    /// Adds raw HTML bytes decoded with `charset` and resolves any `<base href>` tag: the name of
+    /// an encoding decodes the bytes as they are, a byte order mark included; any other makes the
+    /// crawler sniff them, as PHP's parser does once it refuses the name.
     ///
     /// # Errors
     ///
@@ -307,7 +312,10 @@ impl Crawler {
         if let Ok(base_crawler) = self.filter_relative_xpath("descendant-or-self::base")
             && let Some(first_base) = base_crawler.nodes.first().copied()
             && let Some(doc_ref) = &self.document
-            && let Some(href) = doc_ref.element(first_base).and_then(|e| e.get_attr("href"))
+            && let Some(href) = first_base
+                .node_id()
+                .and_then(|id| doc_ref.element(id))
+                .and_then(|e| e.get_attr("href"))
             && !href.is_empty()
         {
             if let Some(current_base) = &self.base_href {
@@ -329,10 +337,47 @@ impl Crawler {
     ///
     /// Returns [`Error::XmlParse`] or [`Error::LimitExceeded`].
     pub fn add_xml_content(&mut self, content: &str) -> Result<()> {
-        let doc = parse_xml(content, &self.limits)?;
+        let doc = match parse_xml(content, &self.limits) {
+            Ok(doc) => doc,
+            Err(error) => {
+                // PHP's `loadXML()` fails without a word: the crawler is left without a document,
+                // and is XML from here on all the same.
+                self.is_html = false;
+                return Err(error);
+            }
+        };
         self.add_document(doc)?;
         self.is_html = false;
         Ok(())
+    }
+
+    /// Adds XML bytes, decoded as `DOMDocument::loadXML()` decodes them: from a UTF-16 byte order
+    /// mark, else with the encoding the declaration names, else as UTF-8.
+    ///
+    /// Mirrors `Crawler::addXmlContent($content, $charset, $options)`, which leaves the decoding to
+    /// libxml2 whatever `$charset` says. [`Crawler::add_xml_content`] takes text that was decoded
+    /// already.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::XmlParse`] for text that is not well-formed XML, names an encoding that is
+    /// not supported, or holds a byte outside its encoding, and [`Error::LimitExceeded`] over a
+    /// limit.
+    pub fn add_xml_bytes(&mut self, bytes: &[u8]) -> Result<()> {
+        if bytes.len() > self.limits.max_document_bytes {
+            return Err(Error::LimitExceeded {
+                limit: "max_document_bytes",
+                max: self.limits.max_document_bytes,
+            });
+        }
+        let text = match decode_xml(bytes) {
+            Ok(text) => text,
+            Err(error) => {
+                self.is_html = false;
+                return Err(error);
+            }
+        };
+        self.add_xml_content(&text)
     }
 
     /// Attaches a [`Document`]'s root element to this crawler.
@@ -344,30 +389,38 @@ impl Crawler {
     /// Returns [`Error::CrossDocumentNode`] if this crawler already holds nodes from a different
     /// document.
     pub fn add_document(&mut self, doc: Arc<Document>) -> Result<()> {
+        // A document without a document element adds nothing and leaves the crawler without one,
+        // so `evaluate` keeps reporting an uninitialized crawler.
         if let Some(doc_el) = doc.document_element() {
             self.add_node(doc, doc_el)?;
-        } else if self.document.is_none() {
-            self.document = Some(doc);
         }
         Ok(())
     }
 
-    /// Attaches a single node from `doc`, deduplicating already-present nodes and rejecting nodes
-    /// from another document.
+    /// Attaches a node from `doc`, deduplicating nodes already present and rejecting nodes from
+    /// another document.
     ///
-    /// Mirrors `Crawler::addNode($node)`.
+    /// Mirrors `Crawler::addNode($node)`. To add an attribute node, use
+    /// [`add_crawler_node`](Self::add_crawler_node).
     ///
     /// # Errors
     ///
     /// Returns [`Error::CrossDocumentNode`] if `doc` differs from the crawler's existing document.
     pub fn add_node(&mut self, doc: Arc<Document>, node: NodeId) -> Result<()> {
-        let target = if matches!(doc.node(node).map(|n| &n.kind), Some(NodeKind::Document)) {
-            match doc.document_element() {
-                Some(el) => el,
-                None => return Ok(()),
-            }
-        } else {
-            node
+        self.add_crawler_node(doc, CrawlerNode::Node(node))
+    }
+
+    /// Attaches a node or an attribute node from `doc`, deduplicating nodes already present.
+    ///
+    /// Mirrors `Crawler::addNode($node)`: the document node stands for the document element, and a
+    /// document without one adds nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CrossDocumentNode`] if `doc` differs from the crawler's existing document.
+    pub fn add_crawler_node(&mut self, doc: Arc<Document>, node: CrawlerNode) -> Result<()> {
+        let Some(node) = as_listed(&doc, node) else {
+            return Ok(());
         };
 
         if let Some(existing) = &self.document {
@@ -378,22 +431,41 @@ impl Crawler {
             self.document = Some(doc);
         }
 
-        if self.node_ids.insert(target) {
-            self.nodes.push(target);
+        if self.node_ids.insert(node) {
+            self.nodes.push(node);
         }
         Ok(())
     }
 
     /// Attaches multiple nodes from `doc`.
     ///
-    /// Mirrors `Crawler::addNodes($nodes)` / `Crawler::addNodeList($nodes)`.
+    /// Mirrors `Crawler::addNodes($nodes)` / `Crawler::addNodeList($nodes)`. To add attribute
+    /// nodes, use [`add_crawler_nodes`](Self::add_crawler_nodes).
     ///
     /// # Errors
     ///
     /// Returns [`Error::CrossDocumentNode`] if `doc` differs from the crawler's existing document.
     pub fn add_nodes(&mut self, doc: Arc<Document>, nodes: impl IntoIterator<Item = NodeId>) -> Result<()> {
-        for n in nodes {
-            self.add_node(Arc::clone(&doc), n)?;
+        for node in nodes {
+            self.add_node(Arc::clone(&doc), node)?;
+        }
+        Ok(())
+    }
+
+    /// Attaches multiple nodes or attribute nodes from `doc`.
+    ///
+    /// Mirrors `Crawler::addNodes($nodes)` / `Crawler::addNodeList($nodes)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::CrossDocumentNode`] if `doc` differs from the crawler's existing document.
+    pub fn add_crawler_nodes(
+        &mut self,
+        doc: Arc<Document>,
+        nodes: impl IntoIterator<Item = CrawlerNode>,
+    ) -> Result<()> {
+        for node in nodes {
+            self.add_crawler_node(Arc::clone(&doc), node)?;
         }
         Ok(())
     }
@@ -521,10 +593,11 @@ impl Crawler {
         };
 
         if let Some(sel) = selector {
-            let parents: HashSet<NodeId> = self.nodes.iter().copied().collect();
-            let mut roots: Vec<NodeId> = Vec::new();
+            // No element is the child of an attribute node, so attribute nodes match nothing.
+            let parents: HashSet<CrawlerNode> = self.nodes.iter().copied().collect();
+            let mut roots: Vec<CrawlerNode> = Vec::new();
             for &n in &self.nodes {
-                let r = doc.root_of(n);
+                let r = self.root_of(doc, n);
                 if !roots.contains(&r) {
                     roots.push(r);
                 }
@@ -533,7 +606,7 @@ impl Crawler {
             let mut seen = HashSet::new();
             for r in roots {
                 for candidate in self.matching_nodes(sel, r)? {
-                    if let Some(p) = doc.parent(candidate)
+                    if let Some(p) = self.parent_of(doc, candidate)
                         && parents.contains(&p)
                         && seen.insert(candidate)
                     {
@@ -545,13 +618,15 @@ impl Crawler {
         }
 
         let first = self.nodes[0];
-        let children = doc
-            .node(first)
+        let children = first
+            .node_id()
+            .and_then(|id| doc.node(id))
             .map(|n| {
                 n.children
                     .iter()
                     .copied()
-                    .filter(|&c| matches!(doc.node(c).map(|cn| &cn.kind), Some(NodeKind::Element(_))))
+                    .map(CrawlerNode::Node)
+                    .filter(|&c| self.is_element(doc, c))
                     .collect()
             })
             .unwrap_or_default();
@@ -560,24 +635,25 @@ impl Crawler {
 
     /// Returns all element siblings of the first selected node (excluding itself).
     ///
-    /// Mirrors `Crawler::siblings()`.
+    /// Mirrors `Crawler::siblings()`. On an attribute node, the siblings are those of the element
+    /// that owns it.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn siblings(&self) -> Result<Self> {
         let (doc, first) = self.require_first()?;
-        let sibs = doc
-            .parent(first)
-            .and_then(|p| doc.node(p))
+        let sibs = self
+            .parent_of(doc, first)
+            .and_then(|p| p.node_id())
+            .and_then(|id| doc.node(id))
             .map(|pnode| {
                 pnode
                     .children
                     .iter()
                     .copied()
-                    .filter(|&c| {
-                        c != first && matches!(doc.node(c).map(|n| &n.kind), Some(NodeKind::Element(_)))
-                    })
+                    .map(CrawlerNode::Node)
+                    .filter(|&c| c != first && self.is_element(doc, c))
                     .collect()
             })
             .unwrap_or_default();
@@ -586,23 +662,29 @@ impl Crawler {
 
     /// Returns all following element siblings of the first selected node.
     ///
-    /// Mirrors `Crawler::nextAll()`.
+    /// Mirrors `Crawler::nextAll()`. An attribute node is no one's child, so it has no following
+    /// siblings.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn next_all(&self) -> Result<Self> {
         let (doc, first) = self.require_first()?;
-        let sibs = doc
-            .parent(first)
-            .and_then(|p| doc.node(p))
+        let sibs = self
+            .parent_of(doc, first)
+            .and_then(|p| p.node_id())
+            .and_then(|id| doc.node(id))
             .and_then(|pnode| {
-                let pos = pnode.children.iter().position(|&c| c == first)?;
+                let pos = pnode
+                    .children
+                    .iter()
+                    .position(|&c| CrawlerNode::Node(c) == first)?;
                 Some(
                     pnode.children[pos + 1..]
                         .iter()
                         .copied()
-                        .filter(|&c| matches!(doc.node(c).map(|n| &n.kind), Some(NodeKind::Element(_))))
+                        .map(CrawlerNode::Node)
+                        .filter(|&c| self.is_element(doc, c))
                         .collect(),
                 )
             })
@@ -613,22 +695,29 @@ impl Crawler {
     /// Returns all preceding element siblings of the first selected node in reverse order
     /// (closest preceding sibling first), matching `Crawler::previousAll()`.
     ///
+    /// An attribute node is no one's child, so it has no preceding siblings.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn previous_all(&self) -> Result<Self> {
         let (doc, first) = self.require_first()?;
-        let sibs = doc
-            .parent(first)
-            .and_then(|p| doc.node(p))
+        let sibs = self
+            .parent_of(doc, first)
+            .and_then(|p| p.node_id())
+            .and_then(|id| doc.node(id))
             .and_then(|pnode| {
-                let pos = pnode.children.iter().position(|&c| c == first)?;
+                let pos = pnode
+                    .children
+                    .iter()
+                    .position(|&c| CrawlerNode::Node(c) == first)?;
                 Some(
                     pnode.children[..pos]
                         .iter()
                         .rev()
                         .copied()
-                        .filter(|&c| matches!(doc.node(c).map(|n| &n.kind), Some(NodeKind::Element(_))))
+                        .map(CrawlerNode::Node)
+                        .filter(|&c| self.is_element(doc, c))
                         .collect(),
                 )
             })
@@ -638,26 +727,32 @@ impl Crawler {
 
     /// Returns all element ancestors of the first selected node (parent first up to root).
     ///
-    /// Mirrors `Crawler::ancestors()`.
+    /// Mirrors `Crawler::ancestors()`. The ancestors of an attribute node start with the element
+    /// that owns it.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn ancestors(&self) -> Result<Self> {
-        let (doc, mut cur) = self.require_first()?;
+        let (doc, first) = self.require_first()?;
         let mut out = Vec::new();
-        while let Some(p) = doc.parent(cur) {
-            if matches!(doc.node(p).map(|n| &n.kind), Some(NodeKind::Element(_))) {
-                out.push(p);
+        // The owner of an attribute is its parent in PHP, so it comes first, like any parent.
+        if let CrawlerNode::Attribute { owner, .. } = first {
+            out.push(CrawlerNode::Node(owner));
+        }
+        let mut cur = first.node_id();
+        while let Some(p) = cur.and_then(|id| doc.parent(id)) {
+            if self.is_element(doc, CrawlerNode::Node(p)) {
+                out.push(CrawlerNode::Node(p));
             }
-            cur = p;
+            cur = Some(p);
         }
         Ok(self.sub_crawler(out))
     }
 
     /// Returns whether the first node in the selection matches the CSS `selector`.
     ///
-    /// Mirrors `Crawler::matches($selector)`.
+    /// Mirrors `Crawler::matches($selector)`. An attribute node matches no selector.
     ///
     /// # Errors
     ///
@@ -669,7 +764,7 @@ impl Crawler {
         let Some(doc) = &self.document else {
             return Ok(false);
         };
-        let root = doc.root_of(first);
+        let root = self.root_of(doc, first);
         let candidates = self.matching_nodes(selector, root)?;
         Ok(candidates.contains(&first))
     }
@@ -677,26 +772,27 @@ impl Crawler {
     /// Returns the closest ancestor (or self) of the first node matching CSS `selector`, or `None`
     /// if no ancestor matches.
     ///
-    /// Mirrors `Crawler::closest($selector)`.
+    /// Mirrors `Crawler::closest($selector)`. An attribute node is no element, so it has no
+    /// closest match, not even its owner.
     ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if empty, or a CSS/XPath error if `selector` is invalid.
     pub fn closest(&self, selector: &str) -> Result<Option<Self>> {
         let (doc, first) = self.require_first()?;
-        let root = doc.root_of(first);
-        let candidates: HashSet<NodeId> = self.matching_nodes(selector, root)?.into_iter().collect();
+        let root = self.root_of(doc, first);
+        let candidates: HashSet<CrawlerNode> = self.matching_nodes(selector, root)?.into_iter().collect();
 
         let mut cur = Some(first);
-        while let Some(id) = cur {
-            if matches!(doc.node(id).map(|n| &n.kind), Some(NodeKind::Element(_))) {
-                if candidates.contains(&id) {
-                    return Ok(Some(self.sub_crawler(vec![id])));
+        while let Some(node) = cur {
+            if self.is_element(doc, node) {
+                if candidates.contains(&node) {
+                    return Ok(Some(self.sub_crawler(vec![node])));
                 }
             } else {
                 break;
             }
-            cur = doc.parent(id);
+            cur = self.parent_of(doc, node);
         }
         Ok(None)
     }
@@ -745,25 +841,26 @@ impl Crawler {
         let Some(doc) = &self.document else {
             return Err(Error::UninitializedCrawler);
         };
+        // PHP evaluates per node: with no node the expression is never read.
+        if self.nodes.is_empty() {
+            return Ok(EvalResult::Scalars(Vec::new()));
+        }
         let expr = parse_xpath(xpath, &self.limits)?;
         let prefixes = find_namespace_prefixes(xpath);
 
-        let mut node_results: Option<Vec<NodeId>> = None;
+        // The kind of the first result decides: a node-set takes the node-sets of every node and
+        // drops the scalars, a scalar takes the scalars and drops the node-sets.
+        let mut evaluation = EvalCtx::new(doc);
+        let mut node_results: Option<Vec<CrawlerNode>> = None;
         let mut seen = HashSet::new();
         let mut scalars: Vec<ScalarValue> = Vec::new();
 
         for &node in &self.nodes {
             let ns = self.namespaces_for_node(doc, node, &prefixes);
-            match evaluate(doc, node, &expr, &ns)? {
+            match evaluation.evaluate(&expr, node, ns)? {
                 XPathValue::NodeSet(refs) => {
                     let list = node_results.get_or_insert_with(Vec::new);
-                    for r in refs {
-                        if let Some(id) = r.node_id()
-                            && seen.insert(id)
-                        {
-                            list.push(id);
-                        }
-                    }
+                    collect(doc, refs, &mut seen, list);
                 }
                 XPathValue::String(s) => scalars.push(ScalarValue::String(s)),
                 XPathValue::Number(n) => scalars.push(ScalarValue::Number(n)),
@@ -782,13 +879,17 @@ impl Crawler {
     ///
     /// Mirrors `Crawler::attr($attribute, null)`.
     ///
+    /// On an attribute node PHP stops with a fatal `Error`; the port returns
+    /// [`Error::NotAnElement`].
+    ///
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn attr(&self, attribute: &str) -> Result<Option<String>> {
         let (doc, first) = self.require_first()?;
+        let id = self.element_id(doc, first)?;
         Ok(doc
-            .element(first)
+            .element(id)
             .and_then(|e| e.get_attr(attribute))
             .map(ToOwned::to_owned))
     }
@@ -814,7 +915,7 @@ impl Crawler {
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn node_name(&self) -> Result<String> {
         let (doc, first) = self.require_first()?;
-        Ok(doc.node_name(first).to_owned())
+        Ok(first.node_name(doc).to_owned())
     }
 
     /// Returns the text content of the first node, optionally normalizing ASCII whitespace.
@@ -824,9 +925,10 @@ impl Crawler {
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
+    /// On an attribute node this is the attribute's value.
     pub fn text(&self, normalize_ws: bool) -> Result<String> {
         let (doc, first) = self.require_first()?;
-        let raw = doc.text_content(first);
+        let raw = first.value(doc);
         if normalize_ws {
             Ok(normalize_whitespace(&raw))
         } else {
@@ -849,10 +951,22 @@ impl Crawler {
     ///
     /// # Errors
     ///
+    /// On an attribute node this is its value: PHP keeps an attribute's value as a text child.
+    ///
+    /// # Errors
+    ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
     pub fn inner_text(&self, normalize_ws: bool) -> Result<String> {
         let (doc, first) = self.require_first()?;
-        if let Some(node) = doc.node(first) {
+        if let Some(attr) = first.attribute(doc) {
+            let value = &attr.value;
+            return Ok(if normalize_ws {
+                normalize_whitespace(value)
+            } else {
+                value.clone()
+            });
+        }
+        if let Some(node) = first.node_id().and_then(|id| doc.node(id)) {
             for &child in &node.children {
                 if let Some(cn) = doc.node(child)
                     && let NodeKind::Text(t) | NodeKind::CData(t) = &cn.kind
@@ -876,9 +990,14 @@ impl Crawler {
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
+    /// On an attribute node this is its value, escaped as text.
     pub fn html(&self) -> Result<String> {
         let (doc, first) = self.require_first()?;
-        Ok(doc.inner_html(first))
+        Ok(match first {
+            CrawlerNode::Node(id) => doc.inner_html(id),
+            CrawlerNode::Attribute { owner, index } => doc.attribute_html(owner, index),
+            CrawlerNode::Namespace { owner, index } => doc.namespace_html(owner, index),
+        })
     }
 
     /// Returns the inner HTML of the first node, or `default` if the selection is empty.
@@ -896,15 +1015,23 @@ impl Crawler {
     /// # Errors
     ///
     /// Returns [`Error::EmptyNodeList`] if the selection is empty.
+    /// On an attribute node this is ` name="value"`, with a leading space.
     pub fn outer_html(&self) -> Result<String> {
         let (doc, first) = self.require_first()?;
-        Ok(doc.outer_html(first))
+        Ok(match first {
+            CrawlerNode::Node(id) => doc.outer_html(id),
+            CrawlerNode::Attribute { owner, index } => doc.attribute_outer_html(owner, index),
+            CrawlerNode::Namespace { owner, index } => doc.namespace_outer_html(owner, index),
+        })
     }
 
     /// Extracts attributes (and/or `_text`, `_name`) from every node in the selection.
     ///
     /// Returns one `Vec<String>` per node (each inner vector aligned with `attributes`). For
     /// single-attribute extraction, see [`extract_single`](Self::extract_single).
+    ///
+    /// On an attribute node `_text` is its value and `_name` its name; another attribute name
+    /// gives an empty string, where PHP stops with a fatal `Error`.
     ///
     /// Mirrors `Crawler::extract($attributes)`.
     #[must_use]
@@ -917,11 +1044,11 @@ impl Crawler {
             let mut row = Vec::with_capacity(attributes.len());
             for &attr in attributes {
                 let val = if attr == "_text" {
-                    doc.text_content(node)
+                    node.value(doc)
                 } else if attr == "_name" {
-                    doc.node_name(node).to_owned()
+                    node.node_name(doc).to_owned()
                 } else {
-                    doc.element(node)
+                    node.element(doc)
                         .and_then(|e| e.get_attr(attr))
                         .unwrap_or("")
                         .to_owned()
@@ -994,10 +1121,10 @@ impl Crawler {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EmptyNodeList`], [`Error::InvalidNodeType`], or
+    /// Returns [`Error::EmptyNodeList`], [`Error::NotAnElement`], [`Error::Logic`], or
     /// [`Error::RelativeUriWithoutBase`].
     pub fn link(&self, method: &str) -> Result<Link> {
-        let (doc, first) = self.require_first()?;
+        let (doc, first) = self.require_element()?;
         Link::new(Arc::clone(doc), first, self.base_href.clone(), Some(method))
     }
 
@@ -1007,14 +1134,21 @@ impl Crawler {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] or [`Error::RelativeUriWithoutBase`].
+    /// Returns [`Error::NotElementList`], [`Error::Logic`] or [`Error::RelativeUriWithoutBase`].
     pub fn links(&self) -> Result<Vec<Link>> {
         let Some(doc) = &self.document else {
             return Ok(Vec::new());
         };
         self.nodes
             .iter()
-            .map(|&n| Link::new(Arc::clone(doc), n, self.base_href.clone(), Some("get")))
+            .map(|&n| {
+                Link::new(
+                    Arc::clone(doc),
+                    self.list_element_id(doc, n)?,
+                    self.base_href.clone(),
+                    Some("get"),
+                )
+            })
             .collect()
     }
 
@@ -1024,10 +1158,10 @@ impl Crawler {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EmptyNodeList`], [`Error::InvalidNodeType`], or
+    /// Returns [`Error::EmptyNodeList`], [`Error::NotAnElement`], [`Error::Logic`], or
     /// [`Error::RelativeUriWithoutBase`].
     pub fn image(&self) -> Result<Image> {
-        let (doc, first) = self.require_first()?;
+        let (doc, first) = self.require_element()?;
         Image::new(Arc::clone(doc), first, self.base_href.clone())
     }
 
@@ -1037,14 +1171,20 @@ impl Crawler {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] or [`Error::RelativeUriWithoutBase`].
+    /// Returns [`Error::NotElementList`], [`Error::Logic`] or [`Error::RelativeUriWithoutBase`].
     pub fn images(&self) -> Result<Vec<Image>> {
         let Some(doc) = &self.document else {
             return Ok(Vec::new());
         };
         self.nodes
             .iter()
-            .map(|&n| Image::new(Arc::clone(doc), n, self.base_href.clone()))
+            .map(|&n| {
+                Image::new(
+                    Arc::clone(doc),
+                    self.list_element_id(doc, n)?,
+                    self.base_href.clone(),
+                )
+            })
             .collect()
     }
 
@@ -1056,10 +1196,10 @@ impl Crawler {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EmptyNodeList`], [`Error::InvalidNodeType`],
+    /// Returns [`Error::EmptyNodeList`], [`Error::NotAnElement`], [`Error::Logic`],
     /// [`Error::MissingFormAncestor`], [`Error::RelativeUriWithoutBase`], or a field error.
     pub fn form(&self, values: Option<IndexMap<String, InputValue>>, method: Option<&str>) -> Result<Form> {
-        let (doc, first) = self.require_first()?;
+        let (doc, first) = self.require_element()?;
         let mut form = Form::new(
             Arc::clone(doc),
             first,
@@ -1073,37 +1213,88 @@ impl Crawler {
         Ok(form)
     }
 
-    fn require_first(&self) -> Result<(&Arc<Document>, NodeId)> {
+    fn require_first(&self) -> Result<(&Arc<Document>, CrawlerNode)> {
         let first = self.nodes.first().copied().ok_or(Error::EmptyNodeList)?;
         let doc = self.document.as_ref().ok_or(Error::EmptyNodeList)?;
         Ok((doc, first))
     }
 
+    /// The first node as an element, as `Crawler::link()`, `image()` and `form()` need it.
+    fn require_element(&self) -> Result<(&Arc<Document>, NodeId)> {
+        let (doc, first) = self.require_first()?;
+        let id = self.element_id(doc, first)?;
+        Ok((doc, id))
+    }
+
+    /// The document node of `node`, or of the element owning it.
+    fn root_of(&self, doc: &Document, node: CrawlerNode) -> CrawlerNode {
+        match node {
+            CrawlerNode::Node(id) => CrawlerNode::Node(doc.root_of(id)),
+            CrawlerNode::Attribute { owner, .. } | CrawlerNode::Namespace { owner, .. } => {
+                CrawlerNode::Node(doc.root_of(owner))
+            }
+        }
+    }
+
+    /// The parent of `node` in PHP's DOM: the owner element of an attribute node.
+    fn parent_of(&self, doc: &Document, node: CrawlerNode) -> Option<CrawlerNode> {
+        match node {
+            CrawlerNode::Node(id) => doc.parent(id).map(CrawlerNode::Node),
+            CrawlerNode::Attribute { owner, .. } | CrawlerNode::Namespace { owner, .. } => {
+                Some(CrawlerNode::Node(owner))
+            }
+        }
+    }
+
+    fn is_element(&self, doc: &Document, node: CrawlerNode) -> bool {
+        matches!(
+            node,
+            CrawlerNode::Node(id) if matches!(doc.node(id).map(|n| &n.kind), Some(NodeKind::Element(_)))
+        )
+    }
+
+    /// The document node of `node` when it is an element, else [`Error::NotAnElement`] with the
+    /// type PHP reports.
+    fn element_id(&self, doc: &Document, node: CrawlerNode) -> Result<NodeId> {
+        match node {
+            CrawlerNode::Node(id) if self.is_element(doc, node) => Ok(id),
+            _ => Err(Error::NotAnElement(php_debug_type(doc, node).to_owned())),
+        }
+    }
+
+    /// Like [`element_id`](Self::element_id), with the message of `Crawler::links()` and
+    /// `images()`, which check every node of the list.
+    fn list_element_id(&self, doc: &Document, node: CrawlerNode) -> Result<NodeId> {
+        match node {
+            CrawlerNode::Node(id) if self.is_element(doc, node) => Ok(id),
+            _ => Err(Error::NotElementList(php_debug_type(doc, node).to_owned())),
+        }
+    }
+
     fn filter_relative_xpath(&self, xpath: &str) -> Result<Self> {
+        // PHP queries once per node, so with no node the expression is never read.
         let Some(doc) = &self.document else {
             return Ok(self.sub_crawler(Vec::new()));
         };
+        if self.nodes.is_empty() {
+            return Ok(self.sub_crawler(Vec::new()));
+        }
         let expr = parse_xpath(xpath, &self.limits)?;
         let prefixes = find_namespace_prefixes(xpath);
 
+        let mut evaluation = EvalCtx::new(doc);
         let mut matched = Vec::new();
         let mut seen = HashSet::new();
         for &node in &self.nodes {
             let ns = self.namespaces_for_node(doc, node, &prefixes);
-            if let XPathValue::NodeSet(refs) = evaluate(doc, node, &expr, &ns)? {
-                for r in refs {
-                    if let Some(id) = r.node_id()
-                        && seen.insert(id)
-                    {
-                        matched.push(id);
-                    }
-                }
+            if let XPathValue::NodeSet(refs) = evaluation.evaluate(&expr, node, ns)? {
+                collect(doc, refs, &mut seen, &mut matched);
             }
         }
         Ok(self.sub_crawler(matched))
     }
 
-    fn matching_nodes(&self, selector: &str, root: NodeId) -> Result<Vec<NodeId>> {
+    fn matching_nodes(&self, selector: &str, root: CrawlerNode) -> Result<Vec<CrawlerNode>> {
         let Some(doc) = &self.document else {
             return Ok(Vec::new());
         };
@@ -1114,12 +1305,8 @@ impl Crawler {
         let ns = self.namespaces_for_node(doc, root, &prefixes);
 
         let mut out = Vec::new();
-        if let XPathValue::NodeSet(refs) = evaluate(doc, root, &expr, &ns)? {
-            for r in refs {
-                if let Some(id) = r.node_id() {
-                    out.push(id);
-                }
-            }
+        if let XPathValue::NodeSet(refs) = EvalCtx::new(doc).evaluate(&expr, root, ns)? {
+            out.extend(refs);
         }
         Ok(out)
     }
@@ -1127,13 +1314,21 @@ impl Crawler {
     fn namespaces_for_node(
         &self,
         doc: &Document,
-        node: NodeId,
+        node: CrawlerNode,
         prefixes: &[String],
     ) -> HashMap<String, String> {
         let mut resolved = HashMap::new();
-        let is_doc_root = matches!(doc.node(node).map(|n| &n.kind), Some(NodeKind::Document));
+        let in_document = matches!(
+            node.node_id().and_then(|id| doc.node(id)).map(|n| &n.kind),
+            Some(NodeKind::Document)
+        );
+        // PHP resolves the namespace of an attribute node in the scope of the element owning it.
+        let scoped = match node {
+            CrawlerNode::Node(id) => id,
+            CrawlerNode::Attribute { owner, .. } | CrawlerNode::Namespace { owner, .. } => owner,
+        };
         for prefix in prefixes {
-            if !is_doc_root && let Some(uri) = doc.lookup_namespace_uri(node, prefix) {
+            if !in_document && let Some(uri) = doc.lookup_namespace_uri(scoped, prefix) {
                 resolved.insert(prefix.clone(), uri);
                 continue;
             }
@@ -1148,7 +1343,7 @@ impl Crawler {
         resolved
     }
 
-    fn sub_crawler(&self, nodes: Vec<NodeId>) -> Self {
+    fn sub_crawler(&self, nodes: Vec<CrawlerNode>) -> Self {
         let node_ids = nodes.iter().copied().collect();
         Self {
             document: self.document.clone(),
@@ -1162,4 +1357,54 @@ impl Crawler {
             limits: self.limits,
         }
     }
+}
+
+/// A node as PHP's `Crawler::addNode($node)` lists it: the document node stands for the document
+/// element, and a document without one adds nothing.
+fn as_listed(doc: &Document, node: CrawlerNode) -> Option<CrawlerNode> {
+    match node {
+        CrawlerNode::Node(id) if matches!(doc.node(id).map(|n| &n.kind), Some(NodeKind::Document)) => {
+            doc.document_element().map(CrawlerNode::Node)
+        }
+        other => Some(other),
+    }
+}
+
+/// Adds a query's node-set to `out` as PHP adds a `DOMNodeList` to a crawler.
+fn collect(
+    doc: &Document,
+    refs: Vec<CrawlerNode>,
+    seen: &mut HashSet<CrawlerNode>,
+    out: &mut Vec<CrawlerNode>,
+) {
+    for node in refs.into_iter().flat_map(|node| as_listed(doc, node)) {
+        if seen.insert(node) {
+            out.push(node);
+        }
+    }
+}
+
+/// The type PHP's `get_debug_type()` reports for a node of a crawler.
+fn php_debug_type(doc: &Document, node: CrawlerNode) -> &'static str {
+    match node {
+        CrawlerNode::Attribute { .. } => "DOMAttr",
+        CrawlerNode::Namespace { .. } => "DOMNameSpaceNode",
+        CrawlerNode::Node(id) => doc.php_node_type(id),
+    }
+}
+
+/// How `Crawler::addContent($content, $type)` reads a content type: `None` when it names neither
+/// XML nor HTML, otherwise whether it is XML. PHP matches `/(x|ht)ml/i` and compares what the
+/// first group captured with `'x'`, so only a lowercase `xml` makes the content XML.
+fn is_xml_type(content_type: &str) -> Option<bool> {
+    let bytes = content_type.as_bytes();
+    (0..bytes.len().saturating_sub(2)).find_map(|i| {
+        if bytes[i..].len() >= 4 && bytes[i..i + 4].eq_ignore_ascii_case(b"html") {
+            Some(false)
+        } else if bytes[i..i + 3].eq_ignore_ascii_case(b"xml") {
+            Some(bytes[i] == b'x')
+        } else {
+            None
+        }
+    })
 }

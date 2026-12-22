@@ -54,6 +54,8 @@ impl Token {
         self.kind == TokenKind::Delimiter && values.iter().any(|v| *v == self.value)
     }
 
+    /// The token as PHP's `Token::__toString()` prints it in an error message. PHP prints the value only
+    /// when it is truthy, so an empty value and `"0"` print without it.
     pub fn format_for_error(&self) -> String {
         let kind_name = match self.kind {
             TokenKind::FileEnd => "eof",
@@ -64,7 +66,7 @@ impl Token {
             TokenKind::String => "string",
             TokenKind::Number => "number",
         };
-        if self.kind == TokenKind::FileEnd {
+        if self.kind == TokenKind::FileEnd || self.value.is_empty() || self.value == "0" {
             format!("<{kind_name} at {}>", self.position)
         } else {
             format!("<{kind_name} \"{}\" at {}>", self.value, self.position)

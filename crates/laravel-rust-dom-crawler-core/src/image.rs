@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::dom::{Document, NodeId};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, not_an_element};
 use crate::uri::{UriResolver, validate_element_base_uri};
 
 /// Represents an HTML image (`<img>` element) with URI resolution.
@@ -23,24 +23,21 @@ impl Image {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`] if `node` is not an `img` element, or
+    /// Returns [`Error::Logic`] if `node` is not an `img` element, or
     /// [`Error::RelativeUriWithoutBase`] if `src` is relative and `current_uri` is not an absolute
     /// `http`/`file` URL.
     pub fn new(doc: Arc<Document>, node: NodeId, current_uri: Option<String>) -> Result<Self> {
-        let el = doc.element(node).ok_or_else(|| Error::InvalidNodeType {
-            expected: "img element".to_owned(),
-            actual: doc.node_name(node).to_owned(),
-        })?;
+        let el = doc.element(node).ok_or_else(|| not_an_element(&doc, node))?;
 
         if el.name != "img" {
-            return Err(Error::InvalidNodeType {
-                expected: "img tag".to_owned(),
-                actual: el.name.clone(),
-            });
+            return Err(Error::Logic(format!(
+                "Unable to visualize a \"{}\" tag.",
+                el.name
+            )));
         }
 
         let raw_uri = el.get_attr("src").unwrap_or("");
-        validate_element_base_uri(raw_uri, current_uri.as_deref(), "Image")?;
+        validate_element_base_uri(raw_uri, current_uri.as_deref())?;
 
         Ok(Self {
             doc,

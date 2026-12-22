@@ -97,7 +97,7 @@ async fn fetch_next_doc_link(url: &str) -> Result<String, Error> {
 }
 ```
 
-**How it works and pitfalls:** `HttpResponseExt::crawler_with_limits` reads raw bytes and sniffs `<meta charset>` when the response is not UTF-8. Always validate the resolved URI scheme and host before making a follow-up request.
+**How it works and pitfalls:** `HttpResponseExt::crawler_with_limits` reads raw bytes as Symfony does: HTML is UTF-8 when its bytes are valid and otherwise ISO-8859-1, unless a `<meta charset>` names another encoding; XML is read from a byte order mark or from the encoding its declaration names. Always validate the resolved URI scheme and host before making a follow-up request.
 
 ## Recipe 3: Populate a multi-field form with choices and nested brackets
 

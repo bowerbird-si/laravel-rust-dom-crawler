@@ -234,6 +234,124 @@
       "uri": "https://example.com/",
       "html": "<html><body><button type=\"submit\">Orphan</button></body></html>",
       "select": { "by": "button", "value": "Orphan" }
+    },
+    {
+      "id": "form-relative-action-without-base-uri",
+      "op": "form",
+      "html": "<form action=\"/s\" method=\"post\"><input name=\"a\"></form>",
+      "select": { "by": "css", "selector": "form" }
+    },
+    {
+      "id": "form-get-uri-existing-query-round-trip",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s?a.b=1&-1=x&1=y&0=z&a[0]=q&a=q&=e&x[+1]=v&x[ 1]=w&k[]=1&k[2]=3&f=%20&a%5B%5D=1\" method=\"get\"><input name=\"a\" value=\"text\"><input name=\"b\" value=\"v\"></form>",
+      "select": { "by": "css", "selector": "form" }
+    },
+    {
+      "id": "form-get-values-dots-and-spaces-in-names",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"get\"><input name=\"a. b\" value=\"1\"><input name=\"a b\" value=\"2\"><input name=\"a.b\" value=\"3\"><input name=\"a[ b]\" value=\"4\"></form>",
+      "select": { "by": "css", "selector": "form" }
+    },
+    {
+      "id": "form-get-uri-max-input-vars",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s?%QUERY%\" method=\"get\"><input name=\"z\" value=\"9\"></form>",
+      "action_query_pairs": 1003,
+      "select": { "by": "css", "selector": "form" }
+    },
+    {
+      "id": "form-values-under-falsy-base-key-replace-earlier-field",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><textarea name=\"a\">text</textarea><input name=\"0[a]\" type=\"file\" value=\"x\"><textarea name=\"b\">t2</textarea></form>",
+      "select": { "by": "css", "selector": "form" }
+    },
+    {
+      "id": "form-field-named-zero-is-not-registered",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><input name=\"0\" value=\"x\"><input name=\"a\" value=\"y\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "checks": [
+        { "key": "has_zero", "op": "has", "name": "0" },
+        { "key": "has_a", "op": "has", "name": "a" }
+      ]
+    },
+    {
+      "id": "form-select-rejects-first-unknown-value",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"a[b]\n\n\" multiple><option value=\"1\">1</option><option value=\"2\">2</option></select></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "set_values", "values": { "a[b]": ["nope", ["x"]] } }]
+    },
+    {
+      "id": "form-select-message-names-the-field",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"a[b]\n\n\"><option value=\"1\">1</option></select></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "set_field", "name": "a[b]", "value": ["1"] }]
+    },
+    {
+      "id": "form-select-unknown-value-rejected",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "select", "name": "s", "value": "9" }]
+    },
+    {
+      "id": "form-select-loose-string-equality",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "select", "name": "s", "value": "1" }]
+    },
+    {
+      "id": "form-select-loose-string-equality-blank-padded",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "select", "name": "s", "value": "2" }]
+    },
+    {
+      "id": "form-radio-loose-string-equality",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "select", "name": "r", "value": "1" }]
+    },
+    {
+      "id": "form-checkbox-loose-string-equality",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"s\"><option value=\"1.0\">a</option><option value=\"01\">b</option><option value=\" 2\">c</option><option value=\"3 \">d</option><option value=\"abc\">e</option><option value=\"\">f</option></select><input type=\"checkbox\" name=\"c\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"1.0\"><input type=\"radio\" name=\"r\" value=\"2\"></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "tick", "name": "c" }]
+    },
+    {
+      "id": "form-select-multiple-loose-equality",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"m\" multiple><option value=\"01\">a</option><option value=\"1\">b</option><option value=\"1.0\">c</option></select></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "select", "name": "m", "value": ["1", "01"] }]
+    },
+    {
+      "id": "form-select-multiple-rejects-duplicate-before-unknown",
+      "op": "form",
+      "uri": "https://example.com/page",
+      "html": "<form action=\"/s\" method=\"post\"><select name=\"m\" multiple><option value=\"1\">a</option><option value=\"2\">b</option></select></form>",
+      "select": { "by": "css", "selector": "form" },
+      "actions": [{ "op": "set_values", "values": { "m": ["1", "2", "3"] } }]
     }
   ]
 }

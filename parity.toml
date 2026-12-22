@@ -26,12 +26,12 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 234
+count = 331
 source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-15
+verified = 2026-12-22
 
 # ---------------------------------------------------------------------------
 # CSS3 selector to XPath compilation (symfony/css-selector v8.2.1)
@@ -134,6 +134,10 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_css_selector_matches_php",
   "crates/laravel-rust-dom-crawler-core/tests/security.rs::css_selector_enforces_parts_and_nesting_limits",
   "conformance/fixtures/css_selector.json#css-err-nested-not",
+  "conformance/fixtures/css_selector.json#css-err-unknown-pseudo",
+  "conformance/fixtures/css_selector.json#css-err-unclosed-bracket",
+  "conformance/fixtures/css_selector.json#css-err-trailing-combinator",
+  "conformance/fixtures/css_selector.json#css-err-html-pseudo-in-xml",
 ]
 
 # ---------------------------------------------------------------------------
@@ -154,11 +158,55 @@ tests = [
 [[ability]]
 id = "crawler.add_content"
 upstream = "Crawler::add(), addContent(), addHtmlContent(), addXmlContent() with base href and charset detection"
-status = "covered"
+status = "diverged"
+reason = "HTML is parsed with html5ever and XML with roxmltree, not with the PHP extensions. Where PHP's HTML5 parser (lexbor) deviates from the WHATWG algorithm the port keeps the algorithm's result: lexbor drops everything that follows <area>, <base>, <basefont>, <col>, <frame>, <input>, <link> or <param> inside SVG or MathML and everything that follows <isindex>, and rebuilds an open formatting element inside a <textarea> that follows it. Malformed XML is Error::XmlParse where loadXML() fails silently and the crawler stays empty; a DTD, and a namespace prefix the document never declares, are rejected too, where PHP reads the one and keeps the other by its name without a namespace. The charsets are found as PHP finds them; the bytes are then decoded with the encodings of the Encoding Standard, where PHP's HTML parser has no characters for the second half of Shift_JIS (lead bytes E1 to FB: the rarer kanji and the vendor rows) and answers U+FFFD for them, and reads the replacement encoding as an empty document where the port keeps its single U+FFFD. XML bytes are decoded from a byte order mark or from the encoding the declaration names; an encoding that only libxml2 knows, such as UTF-7, is Error::XmlParse, and the CJK encodings are read with the tables of the Encoding Standard, where PHP refuses some byte sequences and reads others."
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "crates/laravel-rust-dom-crawler-core/tests/security.rs::xml_rejects_doctype_and_external_entities",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-windows-1251",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-shift-jis",
+  "conformance/fixtures/crawler_query.json#crawler-charset-latin1-without-meta",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-utf-16-ignored",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-utf-16-label-replaced",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-unknown-label-reads-utf-8",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-unknown-label-kept",
+  "conformance/fixtures/crawler_query.json#crawler-charset-utf-8-bom-kept-as-text",
+  "conformance/fixtures/crawler_query.json#crawler-charset-utf-16-bom-not-sniffed",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-in-a-comment-counts",
+  "conformance/fixtures/crawler_query.json#crawler-charset-meta-with-blanks-and-uppercase",
+  "conformance/fixtures/crawler_query.json#crawler-charset-second-meta-is-not-read",
+  "conformance/fixtures/crawler_query.json#crawler-charset-x-user-defined",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-utf-16le",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-utf-16be",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-unknown-sniffs-a-meta",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-unknown-sniffs-a-bom",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-unknown-reads-utf-8",
+  "conformance/fixtures/crawler_query.json#crawler-charset-given-unknown-skips-a-comment",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-iso-8859-1",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-iso-8859-1-controls",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-windows-1252",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-us-ascii",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-koi8-r",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-shift-jis",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-iso-2022-jp",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-utf-16le-bom",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-utf-16be-bom",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-utf-16-without-bom",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-utf-8-bom",
+  "conformance/fixtures/crawler_query.json#crawler-xml-charset-utf-8-without-declaration",  "crates/laravel-rust-dom-crawler-core/src/dom/charset.rs::add_content_keeps_a_meta_label_as_php_does",
+  "crates/laravel-rust-dom-crawler-core/src/dom/charset.rs::html_bytes_follow_the_charset_or_are_sniffed",
+  "crates/laravel-rust-dom-crawler-core/src/dom/charset.rs::xml_bytes_follow_the_declaration",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::shift_jis_is_read_with_the_characters_of_the_encoding_standard",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::the_replacement_encoding_is_one_replacement_character",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::xml_in_an_encoding_the_standard_does_not_know_is_an_error",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::svg_and_mathml_keep_what_follows_the_tags_phps_parser_drops",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::textarea_keeps_its_text_without_the_formatting_element_php_rebuilds",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::malformed_xml_is_an_error_where_php_leaves_an_empty_crawler",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::a_dtd_is_an_error_whether_or_not_it_declares_entities",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::an_undeclared_namespace_prefix_is_an_error",
+  "crates/laravel-rust-dom-crawler-core/src/dom/arena.rs::namespaces_in_scope_of_html_elements",
+  "crates/laravel-rust-dom-crawler-core/src/dom/arena.rs::default_xmlns_declared_in_scope_again_is_dropped",
   "conformance/fixtures/crawler_query.json#crawler-base-tag-relative",
 ]
 
@@ -184,15 +232,21 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-filter-css-chained",
   "conformance/fixtures/crawler_query.json#crawler-filter-css-has-and-is",
+  "conformance/fixtures/crawler_query.json#crawler-css-xml-prefix-attribute",
+  "conformance/fixtures/crawler_query.json#crawler-css-xml-prefix-attribute-value",
 ]
 
 [[ability]]
 id = "crawler.filter_xpath"
 upstream = "Crawler::filterXPath($xpath) with fake-root relativization"
-status = "covered"
+status = "diverged"
+reason = "An expression libxml2 refuses, or one that fails on the values it meets, is Error::XPathSyntax where PHP warns and answers an empty crawler. libxml2 2.9.14 reads some malformed expressions silently, such as string( at the end, a trailing | or a step without a node test (///e), and refuses some well-formed ones, such as an absolute path that starts with a non-ASCII name (/é): the port refuses the first and evaluates the second."
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::a_name_without_prefix_matches_an_element_that_ends_the_default_namespace",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::malformed_expressions_libxml2_reads_are_errors",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::an_absolute_path_can_start_with_a_non_ascii_name",
   "conformance/fixtures/crawler_query.json#crawler-filter-xpath-relative",
   "conformance/fixtures/crawler_query.json#crawler-filter-xpath-parent-axis-empty",
 ]
@@ -200,12 +254,44 @@ tests = [
 [[ability]]
 id = "crawler.evaluate"
 upstream = "Crawler::evaluate($xpath) returning sub-crawler or scalar values"
-status = "covered"
+status = "diverged"
+reason = "An expression libxml2 refuses, or one that fails on the values it meets (name('x') on an element, position() outside a predicate, a union of a number and a string), is Error::XPathSyntax where PHP warns and answers false. libxml2 2.9.14 reads some malformed expressions silently, such as string( at the end, a trailing | or a step without a node test (///e), and refuses some well-formed ones, such as an absolute path that starts with a non-ASCII name (/é): the port refuses the first and evaluates the second. After a predicate on the context nodes it lists namespace nodes out of document order (name(//p[1]/namespace::*[last()]) answers xml); the port keeps the order of XPath 1.0."
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::positional_last_predicate_skips_what_it_does_not_need",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::namespace_axis_orders_declarations_as_libxml2",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::a_name_without_prefix_matches_an_element_that_ends_the_default_namespace",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::malformed_expressions_libxml2_reads_are_errors",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::an_absolute_path_can_start_with_a_non_ascii_name",
+  "crates/laravel-rust-dom-crawler-core/src/xpath/eval.rs::namespace_nodes_keep_their_document_order",
   "conformance/fixtures/crawler_query.json#crawler-evaluate-nodes",
   "conformance/fixtures/crawler_query.json#crawler-evaluate-count-scalar",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-xml-prefix-attributes",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-xml-prefix-attribute-local-name",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-xml-prefix-attribute-name",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-xml-prefix-attribute-namespace-uri",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-xml-prefix-is-case-sensitive",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-unprefixed-attribute-name",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-other-prefix-is-no-namespace",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-count",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-count",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-first-is-xml",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-default-uri",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-in-scope",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-name-test",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-prefix-declaration-is-attribute",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-elements-have-xml",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-xml-count",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-xml-element-predicate",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-namespace-axis-xml-nodes-not-listed",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-ancestor-or-self",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-self-name-test",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-self-node-test",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-descendant-or-self",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-following",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-preceding",
+  "conformance/fixtures/crawler_query.json#crawler-xpath-attribute-parent",
 ]
 
 [[ability]]
@@ -227,6 +313,8 @@ core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_uri_resolver_and_xpath_literal_match_php",
   "conformance/fixtures/uri_resolver.json#xpath-lit-both-quotes",
+  "conformance/fixtures/uri_resolver.json#xpath-lit-multiple-single-and-double",
+  "conformance/fixtures/uri_resolver.json#xpath-lit-empty",
 ]
 
 # ---------------------------------------------------------------------------
@@ -252,6 +340,8 @@ core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-reduce",
+  "conformance/fixtures/crawler_query.json#crawler-reduce-even-index",
+  "conformance/fixtures/crawler_query.json#crawler-reduce-on-empty-selection",
 ]
 
 [[ability]]
@@ -284,6 +374,8 @@ core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-ancestors",
+  "conformance/fixtures/crawler_query.json#crawler-ancestors-of-a-child-of-body",
+  "conformance/fixtures/crawler_query.json#crawler-ancestors-of-nothing",
 ]
 
 [[ability]]
@@ -319,8 +411,16 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "crates/laravel-rust-dom-crawler-core/src/dom/arena.rs::attribute_values_in_double_quotes_unless_they_hold_one",
   "conformance/fixtures/crawler_query.json#crawler-html-inner",
   "conformance/fixtures/crawler_query.json#crawler-outer-html",
+  "conformance/fixtures/crawler_query.json#crawler-html-url-attribute-with-quote",
+  "conformance/fixtures/crawler_query.json#crawler-html-drops-control-characters",
+  "conformance/fixtures/crawler_query.json#crawler-outer-html-drops-control-characters-in-attributes",
+  "conformance/fixtures/crawler_query.json#crawler-outer-html-uri-attribute-drops-control-characters",
+  "conformance/fixtures/crawler_query.json#crawler-html-script-keeps-control-characters",
+  "conformance/fixtures/crawler_query.json#crawler-html-bom-after-a-script-is-kept",
+  "conformance/fixtures/crawler_query.json#crawler-html-bom-in-head-text-is-kept",
 ]
 
 [[ability]]
@@ -332,15 +432,19 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-attr-present",
   "conformance/fixtures/crawler_query.json#crawler-attr-missing-default",
+  "conformance/fixtures/crawler_query.json#crawler-attr-xml-prefix-attribute",
+  "conformance/fixtures/crawler_query.json#crawler-attr-xml-prefix-attribute-local-name-misses",
 ]
 
 [[ability]]
 id = "crawler.extract"
 upstream = "Crawler::extract(array $attributes) (_text, _name, attributes)"
-status = "covered"
+status = "diverged"
+reason = "For an attribute of a node that is not an element, extract() gives an empty string, where PHP stops with a fatal Error (Call to undefined method DOMText::getAttribute())."
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
+  "crates/laravel-rust-dom-crawler-core/tests/differences.rs::extract_gives_an_empty_string_for_an_attribute_of_a_text_node",
   "conformance/fixtures/crawler_query.json#crawler-extract-single",
   "conformance/fixtures/crawler_query.json#crawler-extract-multi",
 ]
@@ -369,6 +473,7 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-select-link-text",
   "conformance/fixtures/crawler_query.json#crawler-links-all",
+  "conformance/fixtures/crawler_query.json#crawler-link-relative-without-base-uri",
 ]
 
 [[ability]]
@@ -380,6 +485,7 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_query_matches_php",
   "conformance/fixtures/crawler_query.json#crawler-select-image",
   "conformance/fixtures/crawler_query.json#crawler-images-all",
+  "conformance/fixtures/crawler_query.json#crawler-image-relative-without-base-uri",
 ]
 
 # ---------------------------------------------------------------------------
@@ -395,6 +501,9 @@ tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
   "conformance/fixtures/crawler_forms.json#form-basic-get-query-merge",
   "conformance/fixtures/crawler_forms.json#form-button-formaction-formmethod",
+  "conformance/fixtures/crawler_forms.json#form-relative-action-without-base-uri",
+  "conformance/fixtures/crawler_forms.json#form-get-uri-existing-query-round-trip",
+  "conformance/fixtures/crawler_forms.json#form-get-uri-max-input-vars",
 ]
 
 [[ability]]
@@ -415,8 +524,19 @@ status = "covered"
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::choice_errors_name_the_field_and_come_in_order",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::choice_fields_compare_option_values_as_php_does",
   "conformance/fixtures/crawler_forms.json#form-select-by-text-action",
   "conformance/fixtures/crawler_forms.json#form-select-multiple-and-disabled-option",
+  "conformance/fixtures/crawler_forms.json#form-select-rejects-first-unknown-value",
+  "conformance/fixtures/crawler_forms.json#form-select-message-names-the-field",
+  "conformance/fixtures/crawler_forms.json#form-select-unknown-value-rejected",
+  "conformance/fixtures/crawler_forms.json#form-select-loose-string-equality",
+  "conformance/fixtures/crawler_forms.json#form-select-loose-string-equality-blank-padded",
+  "conformance/fixtures/crawler_forms.json#form-radio-loose-string-equality",
+  "conformance/fixtures/crawler_forms.json#form-checkbox-loose-string-equality",
+  "conformance/fixtures/crawler_forms.json#form-select-multiple-loose-equality",
+  "conformance/fixtures/crawler_forms.json#form-select-multiple-rejects-duplicate-before-unknown",
 ]
 
 [[ability]]
@@ -433,12 +553,24 @@ tests = [
 [[ability]]
 id = "form.registry_and_values"
 upstream = "Form::setValues(), getValues(), getPhpValues(), has(), get(), set(), remove(), all(), disableValidation()"
-status = "covered"
+status = "diverged"
+reason = "A value for a field that takes several values is a list: set_values() refuses a map, where PHP keeps the array's keys. php_values() and php_files() return a map keyed by name where PHP returns a list: two fields named 0[] give PHP ['', ''] and the port {'0': '', '1': ''}. Where remove() ends in PHP with a fatal Error, the port answers Error::FieldAsArray."
 core = true
 tests = [
   "crates/laravel-rust-dom-crawler-core/tests/conformance.rs::conformance_crawler_forms_matches_php",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::field_under_falsy_base_key_takes_an_earlier_fields_place",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::array_values_are_set_leaf_by_leaf",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::remove_stops_where_php_uses_a_field_as_an_array",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::uri_round_trips_the_query_of_the_action_as_php_does",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::uri_reads_as_many_variables_as_max_input_vars",
+  "crates/laravel-rust-dom-crawler-core/src/form/mod.rs::php_values_stay_a_map_where_php_answers_a_list",
   "conformance/fixtures/crawler_forms.json#form-nested-brackets-and-php-values",
   "conformance/fixtures/crawler_forms.json#form-remove-field",
+  "conformance/fixtures/crawler_forms.json#form-values-under-falsy-base-key-replace-earlier-field",
+  "conformance/fixtures/crawler_forms.json#form-field-named-zero-is-not-registered",
+  "conformance/fixtures/crawler_forms.json#form-get-uri-existing-query-round-trip",
+  "conformance/fixtures/crawler_forms.json#form-get-values-dots-and-spaces-in-names",
+  "conformance/fixtures/crawler_forms.json#form-get-uri-max-input-vars",
 ]
 
 # ---------------------------------------------------------------------------

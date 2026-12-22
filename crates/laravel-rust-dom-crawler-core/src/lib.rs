@@ -25,7 +25,7 @@ pub use constraints::{
 };
 pub use crawler::{Crawler, EvalResult, ScalarValue};
 pub use css_selector::{CssSelectorConverter, xpath_literal};
-pub use dom::{Attr, Document, ElementData, NodeData, NodeId, NodeKind, normalize_whitespace};
+pub use dom::{Attr, CrawlerNode, Document, ElementData, NodeData, NodeId, NodeKind, normalize_whitespace};
 pub use error::{Error, Result};
 pub use form::field::{
     ChoiceFormField, ChoiceInput, ChoiceType, FieldValue, FileFormField, FormField, InputFormField,

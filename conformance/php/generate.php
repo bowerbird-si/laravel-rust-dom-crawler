@@ -122,7 +122,17 @@ function runCrawler(array $case): array
     }
 
     $mode = (string) ($case['mode'] ?? 'auto');
-    if (array_key_exists('content', $case) && $case['content'] !== null) {
+    // `content_hex` gives the content as bytes, for text that is not UTF-8.
+    $hex = $case['content_hex'] ?? null;
+    if (is_string($hex)) {
+        $content = (string) hex2bin($hex);
+        $charset = (string) ($case['charset'] ?? 'UTF-8');
+        match ($mode) {
+            'html' => $crawler->addHtmlContent($content, $charset),
+            'auto' => $crawler->addContent($content, isset($case['content_type']) ? (string) $case['content_type'] : null),
+            default => $crawler->addXmlContent($content, $charset),
+        };
+    } elseif (array_key_exists('content', $case) && $case['content'] !== null) {
         $content = (string) $case['content'];
         $charset = (string) ($case['charset'] ?? 'UTF-8');
         match ($mode) {
@@ -253,7 +263,13 @@ function runForm(array $case): array
 {
     $uri = isset($case['uri']) ? (string) $case['uri'] : null;
     $baseHref = isset($case['base_href']) ? (string) $case['base_href'] : null;
-    $crawler = new Crawler((string) $case['html'], $uri, $baseHref);
+    $html = (string) $case['html'];
+    // `action_query_pairs` fills `%QUERY%` with that many `k1=1&k2=1&…` pairs, which is how
+    // `max_input_vars` counts the variables of a query.
+    if (isset($case['action_query_pairs'])) {
+        $html = str_replace('%QUERY%', implode('&', array_map(static fn (int $i): string => "k$i=1", range(1, (int) $case['action_query_pairs']))), $html);
+    }
+    $crawler = new Crawler($html, $uri, $baseHref);
 
     $sel = $case['select'];
     $target = match ($sel['by']) {

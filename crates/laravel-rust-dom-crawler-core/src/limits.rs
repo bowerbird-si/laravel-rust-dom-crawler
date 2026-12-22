@@ -21,12 +21,16 @@ pub struct Limits {
     pub max_selector_nesting: usize,
     /// Maximum XPath expression input length in bytes (default: 64 KiB).
     pub max_xpath_bytes: usize,
-    /// Maximum XPath AST nesting depth (default: 64).
+    /// Maximum XPath expression nesting depth (default: 256). Every operator chain (`a or b or c`),
+    /// bracket, predicate and function argument nests one level.
     pub max_xpath_depth: usize,
     /// Maximum node-evaluation steps permitted in a single XPath query (default: 1,000,000).
     pub max_xpath_steps: usize,
     /// Maximum bracket depth in form field names like `a[b][c]` (default: 64).
     pub max_form_field_depth: usize,
+    /// Maximum number of variables read from the query string of a GET form's action, where PHP
+    /// drops those after `max_input_vars` (default: 1,000, as in PHP).
+    pub max_input_vars: usize,
 }
 
 impl Default for Limits {
@@ -39,9 +43,10 @@ impl Default for Limits {
             max_selector_parts: 512,
             max_selector_nesting: 16,
             max_xpath_bytes: 64 * 1024,
-            max_xpath_depth: 64,
+            max_xpath_depth: 256,
             max_xpath_steps: 1_000_000,
             max_form_field_depth: 64,
+            max_input_vars: 1_000,
         }
     }
 }
@@ -120,6 +125,13 @@ impl Limits {
     #[must_use]
     pub const fn with_max_form_field_depth(mut self, max: usize) -> Self {
         self.max_form_field_depth = max;
+        self
+    }
+
+    /// Sets `max_input_vars`.
+    #[must_use]
+    pub const fn with_max_input_vars(mut self, max: usize) -> Self {
+        self.max_input_vars = max;
         self
     }
 }

@@ -42,14 +42,23 @@ pub enum Error {
     #[error("{0}")]
     RelativeUriWithoutBase(String),
 
-    /// An element did not have the tag or node type required by an operation.
-    #[error("Expected {expected}, got \"{actual}\".")]
-    InvalidNodeType {
-        /// Expected tag or node kind.
-        expected: String,
-        /// Actual tag or node kind encountered.
-        actual: String,
-    },
+    /// A `LogicException` as PHP's `Crawler`, `Link`, `Image` and form classes throw it: a node
+    /// of a tag the class or method does not take, or an operation the field does not support.
+    /// The payload is PHP's message.
+    #[error("{0}")]
+    Logic(String),
+
+    /// The first selected node is not an element, where PHP's `Crawler::link()`, `image()`,
+    /// `attr()` and `form()` throw `InvalidArgumentException` and the `Link`, `Image` and form
+    /// field constructors reject their `DOMElement` argument. The payload is the node's PHP type,
+    /// for example `DOMAttr` or `DOMText`.
+    #[error("The selected node should be instance of DOMElement, got \"{0}\".")]
+    NotAnElement(String),
+
+    /// A node of the selection is not an element, where PHP's `Crawler::links()` and `images()`
+    /// throw `InvalidArgumentException`. The payload is the node's PHP type.
+    #[error("The current node list should contain only DOMElement instances, \"{0}\" found.")]
+    NotElementList(String),
 
     /// A form button has no `<form>` ancestor or references a missing `form` attribute ID.
     #[error("{0}")]
@@ -59,7 +68,13 @@ pub enum Error {
     #[error("Unreachable field \"{0}\".")]
     FieldNotFound(String),
 
-    /// Invalid operation or value on a form or form field.
+    /// A fatal `Error` as PHP's `Form::remove()` ends with it: the last segment of the name lies
+    /// under a field, which PHP then uses as an array. The payload is PHP's message.
+    #[error("{0}")]
+    FieldAsArray(String),
+
+    /// An `InvalidArgumentException` as PHP's form classes throw it: a value a field cannot take,
+    /// an unreachable or compound field, or an invalid upload error code.
     #[error("{0}")]
     InvalidFieldOperation(String),
 
@@ -79,4 +94,9 @@ pub enum Error {
     /// Filesystem I/O error (for example during `FileFormField::upload`).
     #[error("I/O error: {0}")]
     Io(String),
+}
+
+/// [`Error::NotAnElement`] for a document node that is not an element, with the type PHP reports.
+pub(crate) fn not_an_element(doc: &crate::dom::Document, node: crate::dom::NodeId) -> Error {
+    Error::NotAnElement(doc.php_node_type(node).to_owned())
 }

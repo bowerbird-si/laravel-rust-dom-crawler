@@ -4,18 +4,20 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
-use encoding_rs::Encoding;
 use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tokenizer::TokenizerOpts;
+use html5ever::tree_builder::TreeBuilderOpts;
 use html5ever::{ParseOpts, parse_document};
 use markup5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
-use markup5ever::{Attribute, ExpandedName, QualName};
+use markup5ever::{Attribute, QualName};
 
-use crate::dom::arena::{Attr, Document, ElementData, NodeId, NodeKind};
+use crate::dom::arena::{Attr, Document, ElementData, NodeId, NodeKind, XML_NAMESPACE_URI};
+use crate::dom::charset::decode_html;
 use crate::error::{Error, Result};
 use crate::limits::Limits;
 
-/// Decodes raw HTML bytes using the requested charset (with UTF-8 / ISO-8859-1 fallback) and
-/// parses them into a bounded arena [`Document`].
+/// Decodes raw HTML bytes with the charset (see [`crate::dom::charset`]) and parses them into a
+/// bounded arena [`Document`].
 pub(crate) fn parse_html_bytes(bytes: &[u8], charset: &str, limits: &Limits) -> Result<Arc<Document>> {
     if bytes.len() > limits.max_document_bytes {
         return Err(Error::LimitExceeded {
@@ -24,7 +26,7 @@ pub(crate) fn parse_html_bytes(bytes: &[u8], charset: &str, limits: &Limits) -> 
         });
     }
 
-    let decoded = decode_with_charset(bytes, charset);
+    let decoded = decode_html(bytes, charset);
     parse_html_str(&decoded, limits)
 }
 
@@ -38,87 +40,68 @@ pub(crate) fn parse_html_str(html: &str, limits: &Limits) -> Result<Arc<Document
     }
 
     let sink = ArenaSink::new(*limits);
-    let (mut doc, exceeded_nodes) = parse_document(sink, ParseOpts::default()).one(html);
+    // PHP's `\Dom\HTMLDocument` parses with scripting disabled, so the content of `<noscript>` is
+    // markup, not text. A `U+FEFF` is a character like any other to it: a byte order mark is
+    // taken off the bytes before parsing, or kept as text when the charset was given, and one
+    // that stands later in the content stays too.
+    let opts = ParseOpts {
+        tokenizer: TokenizerOpts {
+            discard_bom: false,
+            ..TokenizerOpts::default()
+        },
+        tree_builder: TreeBuilderOpts {
+            scripting_enabled: false,
+            ..TreeBuilderOpts::default()
+        },
+    };
+    let (mut doc, exceeded_nodes) = parse_document(sink, opts).one(html);
     if exceeded_nodes {
         return Err(Error::LimitExceeded {
             limit: "max_nodes",
             max: limits.max_nodes,
         });
     }
+    doc.drop_invalid_names();
+    doc.drop_redeclared_default_namespaces();
     doc.finalize()?;
     Ok(Arc::new(doc))
 }
 
-/// Detects charset from UTF-8 validity and an optional `<meta ... charset=...>` tag, matching
-/// `Crawler::addContent()`.
-pub(crate) fn detect_charset(bytes: &[u8]) -> String {
-    let mut charset = if std::str::from_utf8(bytes).is_ok() {
-        "UTF-8".to_owned()
-    } else {
-        "ISO-8859-1".to_owned()
+/// An `html5ever` attribute as PHP's `copyFromHtml5ToDom()` stores it: `setAttribute()` turns a
+/// default `xmlns` into a namespace declaration, which it adds to `ns_decls`; it splits a name
+/// that starts with `xml:` at the colon into an attribute of the XML namespace, the one prefix
+/// `DOMDocument` has bound on its own; and it leaves any other attribute an attribute without a
+/// namespace and without a prefix, whatever its name looks like. In SVG and MathML, html5ever
+/// splits `xlink:href` into a prefix and a local name, which PHP's parser does not: there too
+/// the attribute is `xlink:href`, whose local name is the whole name.
+fn copy_attr(attr: Attribute, ns_decls: &mut Vec<(Option<String>, String)>) -> Option<Attr> {
+    let name = match attr.name.prefix.as_ref() {
+        Some(prefix) if !prefix.is_empty() => format!("{}:{}", prefix, attr.name.local),
+        _ => attr.name.local.to_string(),
     };
-
-    if let Some(meta_charset) = sniff_meta_charset(bytes)
-        && Encoding::for_label(meta_charset.as_bytes()).is_some()
-    {
-        charset = meta_charset;
+    let value = attr.value.to_string();
+    if name == "xmlns" {
+        ns_decls.push((None, value));
+        return None;
     }
-
-    charset
-}
-
-fn sniff_meta_charset(bytes: &[u8]) -> Option<String> {
-    // Only scan the first 8 KiB for `<meta ... charset=...>` to keep sniffing O(1).
-    let head = &bytes[..bytes.len().min(8192)];
-    let lower: Vec<u8> = head.iter().map(u8::to_ascii_lowercase).collect();
-    let lower_str = String::from_utf8_lossy(&lower);
-
-    let mut pos = 0usize;
-    while let Some(rel) = lower_str[pos..].find("<meta") {
-        let start = pos + rel;
-        let end = lower_str[start..].find('>').map(|r| start + r)?;
-        let tag_lower = &lower_str[start..end];
-        if let Some(cs_idx) = tag_lower.find("charset") {
-            let after_cs = &head[start + cs_idx + "charset".len()..end];
-            let mut i = 0usize;
-            while i < after_cs.len() && after_cs[i] == b' ' {
-                i += 1;
-            }
-            if i < after_cs.len() && after_cs[i] == b'=' {
-                i += 1;
-                while i < after_cs.len() && after_cs[i] == b' ' {
-                    i += 1;
-                }
-                if i < after_cs.len() && (after_cs[i] == b'"' || after_cs[i] == b'\'') {
-                    i += 1;
-                }
-                let val_start = i;
-                while i < after_cs.len()
-                    && (after_cs[i].is_ascii_alphanumeric()
-                        || matches!(after_cs[i], b'-' | b'_' | b':' | b'.'))
-                {
-                    i += 1;
-                }
-                if i > val_start {
-                    return String::from_utf8(after_cs[val_start..i].to_vec()).ok();
-                }
-            }
-        }
-        pos = end + 1;
+    if let Some(local) = name.strip_prefix("xml:") {
+        let local_name = local.to_owned();
+        return Some(Attr {
+            name,
+            local_name,
+            prefix: Some("xml".to_owned()),
+            namespace_uri: Some(XML_NAMESPACE_URI.to_owned()),
+            value,
+        });
     }
-    None
-}
-
-fn decode_with_charset<'a>(bytes: &'a [u8], charset: &str) -> Cow<'a, str> {
-    let trimmed = charset.trim();
-    if trimmed.eq_ignore_ascii_case("utf-8") || trimmed.eq_ignore_ascii_case("utf8") {
-        return String::from_utf8_lossy(bytes);
-    }
-    if let Some(enc) = Encoding::for_label(trimmed.as_bytes()) {
-        let (cow, _, _) = enc.decode(bytes);
-        return cow;
-    }
-    String::from_utf8_lossy(bytes)
+    let local_name = name.clone();
+    Some(Attr {
+        name,
+        local_name,
+        prefix: None,
+        namespace_uri: None,
+        value,
+    })
 }
 
 struct ArenaSink {
@@ -200,29 +183,11 @@ impl TreeSink for ArenaSink {
             _ => local_name.clone(),
         };
 
-        let mut converted_attrs = Vec::with_capacity(attrs.len());
         let mut ns_decls = Vec::new();
-        for attr in attrs {
-            let a_local = attr.name.local.to_string();
-            let a_prefix = attr.name.prefix.as_ref().map(ToString::to_string);
-            let a_name = match &a_prefix {
-                Some(p) if !p.is_empty() => format!("{p}:{a_local}"),
-                _ => a_local.clone(),
-            };
-            let val = attr.value.to_string();
-            if a_name == "xmlns" {
-                ns_decls.push((None, val.clone()));
-            } else if let Some(rest) = a_name.strip_prefix("xmlns:") {
-                ns_decls.push((Some(rest.to_owned()), val.clone()));
-            }
-            converted_attrs.push(Attr {
-                name: a_name,
-                local_name: a_local,
-                prefix: a_prefix,
-                namespace_uri: None,
-                value: val,
-            });
-        }
+        let converted_attrs: Vec<Attr> = attrs
+            .into_iter()
+            .filter_map(|attr| copy_attr(attr, &mut ns_decls))
+            .collect();
 
         let el = ElementData {
             name: qname_str,
@@ -347,20 +312,13 @@ impl TreeSink for ArenaSink {
         let mut doc = self.doc.borrow_mut();
         if let Some(NodeKind::Element(el)) = doc.node_mut(*target).map(|n| &mut n.kind) {
             for attr in attrs {
-                let a_local = attr.name.local.to_string();
-                let a_prefix = attr.name.prefix.as_ref().map(ToString::to_string);
-                let a_name = match &a_prefix {
-                    Some(p) if !p.is_empty() => format!("{p}:{a_local}"),
-                    _ => a_local.clone(),
-                };
-                if !el.has_attr(&a_name) {
-                    el.attrs.push(Attr {
-                        name: a_name,
-                        local_name: a_local,
-                        prefix: a_prefix,
-                        namespace_uri: None,
-                        value: attr.value.to_string(),
-                    });
+                let mut ns_decls = Vec::new();
+                let copied = copy_attr(attr, &mut ns_decls);
+                el.ns_decls.extend(ns_decls);
+                if let Some(copied) = copied
+                    && !el.attrs.iter().any(|a| a.name == copied.name)
+                {
+                    el.attrs.push(copied);
                 }
             }
         }
@@ -393,6 +351,118 @@ impl TreeSink for ArenaSink {
     }
 }
 
-/// Suppress unused-import warning when `ExpandedName` is not directly named.
-#[allow(dead_code)]
-fn _check_expanded_name(_: ExpandedName<'_>) {}
+#[cfg(test)]
+mod tests {
+    use super::copy_attr;
+    use crate::dom::arena::XML_NAMESPACE_URI;
+    use html5ever::tendril::StrTendril;
+    use markup5ever::{Attribute, LocalName, QualName};
+
+    type Stored = (String, String, Option<String>, Option<String>);
+
+    /// An attribute as html5ever hands it over: `split` is whether it comes from SVG or MathML,
+    /// where `xlink:href` and the like have a prefix and a namespace.
+    fn copied(
+        name: &str,
+        value: &str,
+        split: bool,
+        declarations: &mut Vec<(Option<String>, String)>,
+    ) -> Option<Stored> {
+        let (prefix, local) = match split.then(|| name.split_once(':')) {
+            Some(Some((prefix, local))) if matches!(prefix, "xlink" | "xmlns") => (Some(prefix), local),
+            _ => (None, name),
+        };
+        copy_attr(
+            Attribute {
+                name: QualName::new(
+                    prefix.map(markup5ever::Prefix::from),
+                    markup5ever::ns!(xlink),
+                    LocalName::from(local),
+                ),
+                value: StrTendril::from_slice(value),
+            },
+            declarations,
+        )
+        .map(|attr| (attr.name, attr.local_name, attr.prefix, attr.namespace_uri))
+    }
+
+    /// `DOMElement::setAttribute()`, with which the crawler copies the tree, splits a name that
+    /// starts with `xml:` at the colon and binds the prefix to the XML namespace, the one
+    /// `DOMDocument` has bound on its own. The prefix is case-sensitive; any other prefix stays in
+    /// the name of an attribute without a namespace.
+    #[test]
+    fn xml_prefix_makes_an_attribute_of_the_xml_namespace() {
+        let xml = Some("xml".to_owned());
+        let namespace = Some(XML_NAMESPACE_URI.to_owned());
+        let plain = |name: &str| Some((name.to_owned(), name.to_owned(), None, None));
+        assert_eq!(
+            copied("xml:lang", "en", false, &mut Vec::new()),
+            Some((
+                "xml:lang".to_owned(),
+                "lang".to_owned(),
+                xml.clone(),
+                namespace.clone()
+            ))
+        );
+        assert_eq!(
+            copied("xml:x.y", "3", false, &mut Vec::new()),
+            Some((
+                "xml:x.y".to_owned(),
+                "x.y".to_owned(),
+                xml.clone(),
+                namespace.clone()
+            ))
+        );
+        assert_eq!(
+            copied("xml:", "", false, &mut Vec::new()),
+            Some(("xml:".to_owned(), String::new(), xml, namespace))
+        );
+        assert_eq!(
+            copied("XML:lang", "up", false, &mut Vec::new()),
+            plain("XML:lang")
+        );
+        assert_eq!(
+            copied("x:xml:lang", "yes", false, &mut Vec::new()),
+            plain("x:xml:lang")
+        );
+        assert_eq!(
+            copied("data-xml:lang", "d", false, &mut Vec::new()),
+            plain("data-xml:lang")
+        );
+        assert_eq!(copied("foo:bar", "1", false, &mut Vec::new()), plain("foo:bar"));
+        assert_eq!(copied("lang", "fr", false, &mut Vec::new()), plain("lang"));
+        // In SVG and MathML, html5ever splits `xlink:href`; PHP's parser keeps the name.
+        assert_eq!(
+            copied("xlink:href", "#a", true, &mut Vec::new()),
+            plain("xlink:href")
+        );
+        assert_eq!(
+            copied(
+                "xmlns:xlink",
+                "http://www.w3.org/1999/xlink",
+                true,
+                &mut Vec::new()
+            ),
+            plain("xmlns:xlink")
+        );
+        assert_eq!(
+            copied("xml:lang", "de", true, &mut Vec::new()),
+            Some((
+                "xml:lang".to_owned(),
+                "lang".to_owned(),
+                Some("xml".to_owned()),
+                Some(XML_NAMESPACE_URI.to_owned())
+            ))
+        );
+    }
+
+    /// A default `xmlns` attribute, in HTML as in SVG, is a namespace declaration and not an attribute.
+    #[test]
+    fn default_xmlns_declares_a_namespace() {
+        for split in [false, true] {
+            let mut declarations = Vec::new();
+            assert_eq!(copied("xmlns", "urn:d", split, &mut declarations), None);
+            assert_eq!(declarations, [(None, "urn:d".to_owned())]);
+        }
+    }
+}

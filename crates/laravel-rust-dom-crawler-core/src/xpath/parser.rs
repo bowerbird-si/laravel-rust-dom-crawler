@@ -1,5 +1,6 @@
 //! Bounded XPath 1.0 lexer, parser, and `Crawler::relativize()` helper.
 
+use crate::dom::names;
 use crate::error::{Error, Result};
 use crate::limits::Limits;
 use crate::xpath::ast::{Axis, BinaryOp, Expr, NodeTest, Step};
@@ -45,27 +46,37 @@ fn lex(input: &str) -> Result<Vec<Tok>> {
     let mut tokens: Vec<Tok> = Vec::new();
 
     while i < len {
+        // XML's blanks only: libxml2 stops with "Invalid expression" on any other control
+        // character outside a literal.
         let b = bytes[i];
-        if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0C) {
+        if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
             i += 1;
             continue;
         }
 
-        // Previous token determines whether `*`, `and`, `or`, `div`, `mod` are operators
-        let prev_is_value = matches!(
-            tokens.last(),
-            Some(
-                Tok::RParen
-                    | Tok::RBracket
-                    | Tok::Dot
-                    | Tok::DotDot
-                    | Tok::Number(_)
-                    | Tok::Literal(_)
-                    | Tok::Name { .. }
-                    | Tok::PrefixWildcard(_)
-                    | Tok::Star
+        // Previous token determines whether `*`, `and`, `or`, `div`, `mod` are operators. A `*` that
+        // follows a value is the multiplication operator, so a name after it, `div` included, is
+        // a node test.
+        let is_value = |n: usize| {
+            matches!(
+                tokens.get(n),
+                Some(
+                    Tok::RParen
+                        | Tok::RBracket
+                        | Tok::Dot
+                        | Tok::DotDot
+                        | Tok::Number(_)
+                        | Tok::Literal(_)
+                        | Tok::Name { .. }
+                        | Tok::PrefixWildcard(_)
+                        | Tok::Star
+                )
             )
-        );
+        };
+        let prev_is_value = match tokens.len().checked_sub(1) {
+            Some(n) => is_value(n) && !(matches!(tokens[n], Tok::Star) && n >= 1 && is_value(n - 1)),
+            None => false,
+        };
 
         match b {
             b'(' => {
@@ -152,15 +163,9 @@ fn lex(input: &str) -> Result<Vec<Tok>> {
                     tokens.push(Tok::DotDot);
                     i += 2;
                 } else if i + 1 < len && bytes[i + 1].is_ascii_digit() {
-                    let start = i;
-                    i += 1;
-                    while i < len && bytes[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                    let n = input[start..i].parse::<f64>().map_err(|_| {
-                        Error::XPathSyntax(format!("Invalid number literal: {}", &input[start..i]))
-                    })?;
+                    let (end, n) = lex_number(input, i);
                     tokens.push(Tok::Number(n));
+                    i = end;
                 } else {
                     tokens.push(Tok::Dot);
                     i += 1;
@@ -171,6 +176,11 @@ fn lex(input: &str) -> Result<Vec<Tok>> {
                 i += 1;
                 let start = i;
                 while i < len && bytes[i] != quote {
+                    // A control character that XML 1.0 does not allow as a character ends the
+                    // literal where it stands: libxml2 stops with "Unfinished literal".
+                    if bytes[i] < 0x20 && !matches!(bytes[i], b'\t' | b'\n' | b'\r') {
+                        return Err(Error::XPathSyntax("Unclosed XPath string literal.".to_owned()));
+                    }
                     i += 1;
                 }
                 if i >= len {
@@ -180,47 +190,31 @@ fn lex(input: &str) -> Result<Vec<Tok>> {
                 i += 1;
             }
             b'0'..=b'9' => {
-                let start = i;
-                while i < len && bytes[i].is_ascii_digit() {
-                    i += 1;
-                }
-                if i < len && bytes[i] == b'.' {
-                    i += 1;
-                    while i < len && bytes[i].is_ascii_digit() {
-                        i += 1;
-                    }
-                }
-                let n = input[start..i].parse::<f64>().map_err(|_| {
-                    Error::XPathSyntax(format!("Invalid number literal: {}", &input[start..i]))
-                })?;
+                let (end, n) = lex_number(input, i);
                 tokens.push(Tok::Number(n));
+                i = end;
             }
             _ if is_name_start(input, i) => {
                 let start = i;
                 i = scan_ncname(input, i);
                 let first = &input[start..i];
 
-                // Check for operator keywords when preceded by a value token
-                if prev_is_value {
-                    match first {
-                        "and" => {
-                            tokens.push(Tok::And);
-                            continue;
-                        }
-                        "or" => {
-                            tokens.push(Tok::Or);
-                            continue;
-                        }
-                        "div" => {
-                            tokens.push(Tok::Div);
-                            continue;
-                        }
-                        "mod" => {
-                            tokens.push(Tok::Mod);
-                            continue;
-                        }
-                        _ => {}
-                    }
+                // Check for operator keywords when preceded by a value token. libxml2 reads one by
+                // its first two or three characters wherever an operator can stand, so `or(` and
+                // `divx` after a value are `or` and `div`.
+                if prev_is_value
+                    && let Some(operator) = ["and", "or", "div", "mod"]
+                        .into_iter()
+                        .find(|operator| first.starts_with(operator))
+                {
+                    tokens.push(match operator {
+                        "and" => Tok::And,
+                        "or" => Tok::Or,
+                        "div" => Tok::Div,
+                        _ => Tok::Mod,
+                    });
+                    i = start + operator.len();
+                    continue;
                 }
 
                 // Check for `prefix:*` or `prefix:local` (not `::`)
@@ -261,20 +255,40 @@ fn lex(input: &str) -> Result<Vec<Tok>> {
     Ok(tokens)
 }
 
-fn is_name_start(s: &str, pos: usize) -> bool {
-    let Some(ch) = s[pos..].chars().next() else {
-        return false;
-    };
-    ch.is_ascii_alphabetic() || ch == '_' || !ch.is_ascii()
+/// Reads a number literal from `start` as libxml2's `xmlXPathCompNumber()` does: digits, an
+/// optional fraction, and an optional exponent whose digits may be missing (`1e` is `1`).
+fn lex_number(input: &str, start: usize) -> (usize, f64) {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut i = start;
+    while i < len && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i < len && bytes[i] == b'.' {
+        i += 1;
+        while i < len && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    if i < len && matches!(bytes[i], b'e' | b'E') {
+        i += 1;
+        if i < len && matches!(bytes[i], b'+' | b'-') {
+            i += 1;
+        }
+        while i < len && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    (i, crate::xpath::eval::parse_xpath_number(&input[start..i]))
 }
 
-fn is_name_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.') || !ch.is_ascii()
+fn is_name_start(s: &str, pos: usize) -> bool {
+    s[pos..].chars().next().is_some_and(names::is_ncname_start)
 }
 
 fn scan_ncname(s: &str, mut pos: usize) -> usize {
     for ch in s[pos..].chars() {
-        if is_name_char(ch) {
+        if names::is_ncname_char(ch) {
             pos += ch.len_utf8();
         } else {
             break;
@@ -355,10 +369,15 @@ impl Parser {
         res
     }
 
+    /// An operator chain nests one level per operator (`a or b or c` is `(a or b) or c`), so each
+    /// one counts towards the depth; the evaluator and `Drop` walk that nesting.
     fn parse_or(&mut self) -> Result<Expr> {
         let mut left = self.parse_and()?;
+        let mut levels = 0usize;
         while *self.peek() == Tok::Or {
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_and()?;
             left = Expr::Binary {
                 op: BinaryOp::Or,
@@ -366,13 +385,17 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 
     fn parse_and(&mut self) -> Result<Expr> {
         let mut left = self.parse_equality()?;
+        let mut levels = 0usize;
         while *self.peek() == Tok::And {
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_equality()?;
             left = Expr::Binary {
                 op: BinaryOp::And,
@@ -380,11 +403,13 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 
     fn parse_equality(&mut self) -> Result<Expr> {
         let mut left = self.parse_relational()?;
+        let mut levels = 0usize;
         loop {
             let op = match self.peek() {
                 Tok::Eq => BinaryOp::Eq,
@@ -392,6 +417,8 @@ impl Parser {
                 _ => break,
             };
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_relational()?;
             left = Expr::Binary {
                 op,
@@ -399,11 +426,13 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 
     fn parse_relational(&mut self) -> Result<Expr> {
         let mut left = self.parse_additive()?;
+        let mut levels = 0usize;
         loop {
             let op = match self.peek() {
                 Tok::Lt => BinaryOp::Lt,
@@ -413,6 +442,8 @@ impl Parser {
                 _ => break,
             };
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_additive()?;
             left = Expr::Binary {
                 op,
@@ -420,11 +451,13 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 
     fn parse_additive(&mut self) -> Result<Expr> {
         let mut left = self.parse_multiplicative()?;
+        let mut levels = 0usize;
         loop {
             let op = match self.peek() {
                 Tok::Plus => BinaryOp::Add,
@@ -432,6 +465,8 @@ impl Parser {
                 _ => break,
             };
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_multiplicative()?;
             left = Expr::Binary {
                 op,
@@ -439,11 +474,13 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 
     fn parse_multiplicative(&mut self) -> Result<Expr> {
         let mut left = self.parse_unary()?;
+        let mut levels = 0usize;
         loop {
             let op = match self.peek() {
                 Tok::Star => BinaryOp::Mul,
@@ -452,6 +489,8 @@ impl Parser {
                 _ => break,
             };
             self.next();
+            self.enter()?;
+            levels += 1;
             let right = self.parse_unary()?;
             left = Expr::Binary {
                 op,
@@ -459,6 +498,7 @@ impl Parser {
                 right: Box::new(right),
             };
         }
+        self.depth = self.depth.saturating_sub(levels);
         Ok(left)
     }
 

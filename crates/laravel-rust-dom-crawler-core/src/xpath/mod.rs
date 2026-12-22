@@ -4,5 +4,5 @@ pub(crate) mod ast;
 pub(crate) mod eval;
 pub(crate) mod parser;
 
-pub(crate) use eval::{XPathValue, evaluate};
+pub(crate) use eval::{EvalCtx, XPathValue};
 pub(crate) use parser::{find_namespace_prefixes, parse_xpath, relativize_xpath};

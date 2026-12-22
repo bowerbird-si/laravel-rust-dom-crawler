@@ -110,8 +110,9 @@ impl TokenStream {
         Ok(tok)
     }
 
+    /// Skips every whitespace token in a row: a comment between two spaces leaves two of them.
     fn skip_whitespace(&mut self) {
-        if self.peek().is_whitespace() {
+        while self.peek().is_whitespace() {
             self.cursor += 1;
         }
     }
@@ -332,9 +333,7 @@ impl Parser<'_> {
             }
 
             if let Some(pe) = &pseudo_element {
-                return Err(Error::CssSyntax(format!(
-                    "Pseudo-element \"{pe}\" not at the end of a selector."
-                )));
+                return Err(pseudo_element_found(pe, "not at the end of a selector"));
             }
 
             let combinator = if peek.is_delimiter(&["+", ">", "~"]) {
@@ -364,7 +363,7 @@ impl Parser<'_> {
 
     fn parse_relative_selector(&mut self, stream: &mut TokenStream) -> Result<Vec<(String, SelectorNode)>> {
         if self.has_nesting_depth >= self.limits.max_selector_nesting {
-            return Err(Error::CssSyntax("Got nested :has().".to_owned()));
+            return Err(Error::CssSyntax("Got too deeply nested :has().".to_owned()));
         }
 
         self.has_nesting_depth += 1;
@@ -390,9 +389,7 @@ impl Parser<'_> {
 
                 let selector = self.parse_selector_node(stream, true, true)?;
                 if let Some(pe) = &selector.pseudo_element {
-                    return Err(Error::CssSyntax(format!(
-                        "Pseudo-element \"{pe}\" inside :has()."
-                    )));
+                    return Err(pseudo_element_found(pe, "inside :has()"));
                 }
 
                 arguments.push((combinator, selector));
@@ -442,9 +439,7 @@ impl Parser<'_> {
             }
 
             if let Some(pe) = &pseudo_element {
-                return Err(Error::CssSyntax(format!(
-                    "Pseudo-element \"{pe}\" not at the end of a selector."
-                )));
+                return Err(pseudo_element_found(pe, "not at the end of a selector"));
             }
 
             self.count_part()?;
@@ -509,7 +504,8 @@ impl Parser<'_> {
                                     .is_some_and(|t| t.is_delimiter(prev_seps)));
                         if !ok {
                             return Err(Error::CssSyntax(
-                                "Got :scope not at the start of a selector.".to_owned(),
+                                "Got immediate child pseudo-element \":scope\" not at the start of a selector"
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -526,10 +522,8 @@ impl Parser<'_> {
                     }
                     let (argument, arg_pe) = self.parse_simple_selector(stream, true, true, false)?;
                     let next = stream.next_token()?;
-                    if let Some(pe) = arg_pe {
-                        return Err(Error::CssSyntax(format!(
-                            "Pseudo-element \"{pe}\" inside :not()."
-                        )));
+                    if let Some(pe) = &arg_pe {
+                        return Err(pseudo_element_found(pe, "inside :not()"));
                     }
                     if !next.is_delimiter(&[")"]) {
                         return Err(Error::CssSyntax(format!(
@@ -697,7 +691,7 @@ impl Parser<'_> {
             (None, None)
         };
 
-        let attr_name = attribute.unwrap_or_default();
+        let attr_name = attribute.clone().unwrap_or_default();
 
         if operator.is_none() {
             stream.skip_whitespace();
@@ -745,6 +739,14 @@ impl Parser<'_> {
             )));
         }
 
+        // `[*|=x]` names no attribute. PHP builds the node with a null name and stops with a
+        // `TypeError`; the port reports the missing name where PHP builds the node.
+        if attribute.is_none() {
+            return Err(Error::CssSyntax(
+                "An attribute selector with \"|=\" needs an attribute name.".to_owned(),
+            ));
+        }
+
         Ok(Node::Attribute {
             selector: Box::new(selector),
             namespace,
@@ -760,7 +762,7 @@ pub(crate) fn parse_series(tokens: &[Token]) -> Result<(i64, i64)> {
     for tok in tokens {
         if tok.is_string() {
             return Err(Error::CssSyntax(
-                "String tokens are not allowed as function arguments here.".to_owned(),
+                "String not allowed as function argument.".to_owned(),
             ));
         }
     }
@@ -772,7 +774,8 @@ pub(crate) fn parse_series(tokens: &[Token]) -> Result<(i64, i64)> {
     let joined = crate::uri::trim_php_whitespace(&joined).to_ascii_lowercase();
 
     let parse_int = |s: &str| -> Result<i64> {
-        parse_php_numeric_int(s).ok_or_else(|| Error::CssSyntax("Invalid series argument.".to_owned()))
+        php_numeric_int(s)
+            .ok_or_else(|| Error::CssSyntax("String not allowed as function argument.".to_owned()))
     };
 
     if joined == "odd" {
@@ -788,9 +791,11 @@ pub(crate) fn parse_series(tokens: &[Token]) -> Result<(i64, i64)> {
         return Ok((0, parse_int(&joined)?));
     }
 
-    let mut split = joined.splitn(2, 'n');
-    let first = split.next().unwrap_or("");
-    let second = split.next().unwrap_or("");
+    // PHP `explode('n', $joined)`: the first two pieces, so the text before the first `n` and the
+    // text between the first and the second `n`.
+    let mut pieces = joined.split('n');
+    let first = pieces.next().unwrap_or("");
+    let second = pieces.next().unwrap_or("");
 
     let a = if first.is_empty() {
         1
@@ -805,10 +810,103 @@ pub(crate) fn parse_series(tokens: &[Token]) -> Result<(i64, i64)> {
     Ok((a, b))
 }
 
-fn parse_php_numeric_int(s: &str) -> Option<i64> {
+/// PHP's `(int)` cast of a string that `is_numeric()` accepts, or `None` for any other string.
+///
+/// An integer string outside the integer range clamps to `i64::MAX` or `i64::MIN`. Every other
+/// numeric string goes through its float first (see [`php_float_to_int`]).
+pub(crate) fn php_numeric_int(s: &str) -> Option<i64> {
     let trimmed = crate::uri::trim_php_whitespace(s);
-    if trimmed.is_empty() {
+    let negative = trimmed.starts_with('-');
+    let body = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+    let (mantissa, exponent) = match body.find(['e', 'E']) {
+        Some(pos) => (&body[..pos], Some(&body[pos + 1..])),
+        None => (body, None),
+    };
+    let (before, after) = match mantissa.find('.') {
+        Some(pos) => (&mantissa[..pos], Some(&mantissa[pos + 1..])),
+        None => (mantissa, None),
+    };
+    let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if !all_digits(before)
+        || !after.is_none_or(all_digits)
+        || (before.is_empty() && after.unwrap_or("").is_empty())
+    {
         return None;
     }
-    trimmed.parse::<i64>().ok()
+    if let Some(exponent) = exponent {
+        let exponent = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+        if exponent.is_empty() || !all_digits(exponent) {
+            return None;
+        }
+    }
+    if after.is_none() && exponent.is_none() {
+        // An integer string.
+        let before = before.trim_start_matches('0');
+        let value = if before.len() > 38 {
+            i128::MAX
+        } else {
+            before
+                .bytes()
+                .fold(0i128, |acc, b| acc * 10 + i128::from(b - b'0'))
+        };
+        let signed = if negative { -value } else { value };
+        return Some(signed.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64);
+    }
+    trimmed.parse::<f64>().ok().map(php_float_to_int)
+}
+
+/// PHP's `(int)` cast of a float: towards zero, `i64::MAX` or `i64::MIN` outside the range, and
+/// `0` for NaN and the infinities.
+pub(crate) fn php_float_to_int(f: f64) -> i64 {
+    if f.is_finite() { f.trunc() as i64 } else { 0 }
+}
+
+/// `SyntaxErrorException::pseudoElementFound()`.
+fn pseudo_element_found(pseudo_element: &str, location: &str) -> Error {
+    Error::CssSyntax(format!(
+        "Unexpected pseudo-element \"::{pseudo_element}\" found {location}."
+    ))
+}
+
+/// PHP's `(string)` cast of a float with the default `precision = 14`: at most 14 significant
+/// digits, rounding half to even. Scientific notation (`1.0E+14`, `1.5E-7`) when the rounded value
+/// has 15 digits or more before the point or starts with 4 zeros after it; otherwise plain, with
+/// trailing zeros dropped.
+#[must_use]
+pub(crate) fn php_float_string(val: f64) -> String {
+    if val.is_nan() {
+        return "NAN".to_owned();
+    }
+    if val.is_infinite() {
+        return if val > 0.0 { "INF" } else { "-INF" }.to_owned();
+    }
+    if val == 0.0 {
+        return if val.is_sign_negative() { "-0" } else { "0" }.to_owned();
+    }
+
+    let scientific = format!("{:.13e}", val.abs());
+    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+
+    if !(-4..=13).contains(&exponent) {
+        let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+        let trimmed = digits.trim_end_matches('0');
+        let fraction = if trimmed.len() > 1 { &trimmed[1..] } else { "0" };
+        let sign = if val.is_sign_negative() { "-" } else { "" };
+        let exponent = if exponent < 0 {
+            format!("E-{}", -exponent)
+        } else {
+            format!("E+{exponent}")
+        };
+        return format!("{sign}{}.{fraction}{exponent}", &trimmed[..1]);
+    }
+
+    let decimals = (13 - exponent) as usize;
+    if decimals == 0 {
+        return format!("{val:.0}");
+    }
+    format!("{val:.decimals$}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
 }

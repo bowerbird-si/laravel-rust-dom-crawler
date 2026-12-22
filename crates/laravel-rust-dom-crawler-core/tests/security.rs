@@ -151,12 +151,14 @@ fn add_node_deduplicates_and_rejects_cross_document_nodes() {
     let other_p = c2.filter("p").unwrap().node(0).unwrap();
 
     let mut manual = Crawler::new(None, None);
-    manual.add_node(Arc::clone(&doc1), first_p).unwrap();
-    manual.add_node(Arc::clone(&doc1), first_p).unwrap(); // deduplicated
-    manual.add_nodes(Arc::clone(&doc1), [first_p, second_p]).unwrap();
+    manual.add_crawler_node(Arc::clone(&doc1), first_p).unwrap();
+    manual.add_crawler_node(Arc::clone(&doc1), first_p).unwrap(); // deduplicated
+    manual
+        .add_crawler_nodes(Arc::clone(&doc1), [first_p, second_p])
+        .unwrap();
     assert_eq!(manual.count(), 2);
 
-    let err = manual.add_node(doc2, other_p).unwrap_err();
+    let err = manual.add_crawler_node(doc2, other_p).unwrap_err();
     assert_eq!(err, Error::CrossDocumentNode);
 }
 

@@ -1529,6 +1529,1402 @@
                 "ok": true,
                 "value": true
             }
+        },
+        {
+            "id": "crawler-xpath-xml-prefix-attributes",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//*[@xml:lang or @xml:space or @xml:id]"
+            },
+            "out": {
+                "ok": true,
+                "kind": "nodes",
+                "node_names": [
+                    "div",
+                    "p",
+                    "p"
+                ],
+                "texts": [
+                    "t",
+                    "t",
+                    "u"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-xml-prefix-attribute-local-name",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "local-name(//*[@xml:lang]/@*[1])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "lang"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-xml-prefix-attribute-name",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "name(//*[@xml:lang]/@*[1])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "xml:lang"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-xml-prefix-attribute-namespace-uri",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "namespace-uri(//*[@xml:lang]/@*[1])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "http://www.w3.org/XML/1998/namespace"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-xml-prefix-is-case-sensitive",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*[@XML:lang])"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "Could not find a namespace for the prefix: \"XML\"."
+            }
+        },
+        {
+            "id": "crawler-xpath-unprefixed-attribute-name",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*[@lang])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-other-prefix-is-no-namespace",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//@*[namespace-uri() != ''])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    4
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-count",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//@*)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    6
+                ]
+            }
+        },
+        {
+            "id": "crawler-css-xml-prefix-attribute",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "[xml\\:lang]"
+                }
+            ],
+            "inspect": {
+                "op": "each_node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "div",
+                    "p"
+                ]
+            }
+        },
+        {
+            "id": "crawler-css-xml-prefix-attribute-value",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p[xml\\:id=i1]"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "t"
+                ]
+            }
+        },
+        {
+            "id": "crawler-attr-xml-prefix-attribute",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "div"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "xml:lang"
+            },
+            "out": {
+                "ok": true,
+                "value": "en"
+            }
+        },
+        {
+            "id": "crawler-attr-xml-prefix-attribute-local-name-misses",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xml:lang=\"en\" xml:space=\"preserve\" lang=\"fr\"><p xml:id=\"i1\">t</p></div><p XML:lang=\"up\" foo:bar=\"1\">u</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p[xml\\:id]"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "id"
+            },
+            "out": {
+                "ok": true,
+                "value": null
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-count",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*/namespace::*)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    7
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-first-is-xml",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "name(//p/namespace::*[1])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "xml"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-default-uri",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "string(//div/namespace::*[2])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "urn:d"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-in-scope",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "string(//p/namespace::*[2])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    "urn:p"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-name-test",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//div/namespace::xml)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-prefix-declaration-is-attribute",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//div/namespace::b)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    0
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-elements-have-xml",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><div xmlns=\"urn:d\" xmlns:b=\"urn:b\"><p xmlns=\"urn:p\">t</p></div></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*[namespace::*])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    5
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-xml-count",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<?xml version=\"1.0\"?><root xmlns=\"urn:d\" xmlns:q=\"urn:q\"><a q:x=\"1\"><b xmlns:z=\"urn:z\" xmlns:q=\"urn:q2\" xmlns=\"urn:d2\"/><c/></a></root>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*/namespace::*)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    13
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-xml-element-predicate",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<?xml version=\"1.0\"?><root xmlns=\"urn:d\" xmlns:q=\"urn:q\"><a q:x=\"1\"><b xmlns:z=\"urn:z\" xmlns:q=\"urn:q2\" xmlns=\"urn:d2\"/><c/></a></root>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*[namespace::z])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-namespace-axis-xml-nodes-not-listed",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<?xml version=\"1.0\"?><root xmlns=\"urn:d\" xmlns:q=\"urn:q\"><a q:x=\"1\"><b xmlns:z=\"urn:z\" xmlns:q=\"urn:q2\" xmlns=\"urn:d2\"/><c/></a></root>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//*/namespace::*/..)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    4
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-ancestor-or-self",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//a/@href/ancestor-or-self::node()"
+            },
+            "out": {
+                "ok": true,
+                "kind": "nodes",
+                "node_names": [
+                    "html",
+                    "body",
+                    "a",
+                    "href"
+                ],
+                "texts": [
+                    "lp",
+                    "lp",
+                    "l",
+                    "/x"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-self-name-test",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//a/@href[self::*])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    0
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-self-node-test",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//a/@href[self::node()])"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-descendant-or-self",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//a/@href/descendant-or-self::node())"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-following",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//a/@href/following::*"
+            },
+            "out": {
+                "ok": true,
+                "kind": "nodes",
+                "node_names": [
+                    "p",
+                    "b"
+                ],
+                "texts": [
+                    "p",
+                    ""
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-preceding",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "//p/@title/preceding::*"
+            },
+            "out": {
+                "ok": true,
+                "kind": "nodes",
+                "node_names": [
+                    "head",
+                    "a"
+                ],
+                "texts": [
+                    "",
+                    "l"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xpath-attribute-parent",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href=\"/x\" href2=\"y\">l</a><p title=\"t\">p</p><b/></body></html>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//a/@href/..)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-html-url-attribute-with-quote",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href='a\"b' title='a\"b'>x</a><p title=\"a'b\" data-x='a\"b'>y</p></body></html>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<html><head></head><body><a href=\"a%22b\" title='a\"b'>x</a><p title=\"a'b\" data-x='a\"b'>y</p></body></html>"
+            }
+        },
+        {
+            "id": "crawler-link-relative-without-base-uri",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><a href='/x'>l</a></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "link"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "The URL of the element is relative, so you must define its base URI passing an absolute URL to the constructor of the \"Symfony\\Component\\DomCrawler\\AbstractUriElement\" class (\"\" was passed)."
+            }
+        },
+        {
+            "id": "crawler-image-relative-without-base-uri",
+            "op": "crawler",
+            "mode": "html",
+            "content": "<html><body><img src='/i.png' alt='a'></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "img"
+                }
+            ],
+            "inspect": {
+                "op": "image"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "The URL of the element is relative, so you must define its base URI passing an absolute URL to the constructor of the \"Symfony\\Component\\DomCrawler\\AbstractUriElement\" class (\"\" was passed)."
+            }
+        },
+        {
+            "id": "crawler-xml-prefixes-and-declarations-as-written",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r xmlns:p=\"urn:p\" xmlns=\"urn:d\"><p:a xmlns:q=\"urn:q\" xmlns=\"urn:e\"><q:b>t</q:b><c/></p:a></r>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r xmlns:p=\"urn:p\" xmlns=\"urn:d\"><p:a xmlns:q=\"urn:q\" xmlns=\"urn:e\"><q:b>t</q:b><c></c></p:a></r>"
+            }
+        },
+        {
+            "id": "crawler-xml-default-namespace-ended",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r xmlns=\"urn:d\" xmlns:p=\"urn:p\"><p:a><b xmlns=\"\"><c/></b></p:a></r>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//b | //c | //r | //p:a)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    3
+                ]
+            }
+        },
+        {
+            "id": "crawler-xml-declaration-without-uri",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r xmlns:q=\"urn:d\"><a xmlns:q=\"\"><q:b>x</q:b></a></r>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r xmlns:q=\"urn:d\"><a><q:b>x</q:b></a></r>"
+            }
+        },
+        {
+            "id": "crawler-xml-attribute-named-xmlns-after-a-prefix",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r xmlns:z=\"urn:z\"><a z:xmlns=\"urn:x\" xmlns=\"urn:d\"><z:c/><d/></a></r>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r xmlns:z=\"urn:z\"><a xmlns=\"urn:d\" z:xmlns=\"urn:x\"><z:c></z:c><d></d></a></r>"
+            }
+        },
+        {
+            "id": "crawler-xml-cdata-sections",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r>t1<![CDATA[c<d&e]]>t2<![CDATA[]]]>t3<![CDATA[]]>t4</r>",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//text()"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "t1",
+                    "c<d&e",
+                    "t2",
+                    "]",
+                    "t3",
+                    "",
+                    "t4"
+                ]
+            }
+        },
+        {
+            "id": "crawler-xml-cdata-written-as-it-is",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r>t1<![CDATA[c<d&e]]>t2</r>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r>t1c<d&et2</r>"
+            }
+        },
+        {
+            "id": "crawler-xml-attribute-values-normalized",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r a=\"x&#9;y&#10;z&#13;w\" b=\"p\tq\" c=\"&#38;#13;\"/>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r a=\"x\ty\nz&#13;w\" b=\"p q\" c=\"&amp;#13;\"></r>"
+            }
+        },
+        {
+            "id": "crawler-xml-namespace-uri-escaping",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r xmlns:q=\"&lt;&amp;&gt;&apos;&quot;\" xmlns=\"x&apos;&quot;y\"/>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r xmlns:q=\"<&#38;>'&quot;\" xmlns=\"x'&quot;y\"></r>"
+            }
+        },
+        {
+            "id": "crawler-xml-characters-beyond-ascii-without-encoding",
+            "op": "crawler",
+            "mode": "xml",
+            "content": "<r a=\"é中\">t é 😀</r>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<r a=\"&#xE9;&#x4E2D;\">t &#xE9; &#x1F600;</r>"
+            }
+        },
+        {
+            "id": "crawler-reduce-even-index",
+            "op": "crawler",
+            "content": "<html><body><p>0</p><p>1</p><p>2</p><p>3</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                },
+                {
+                    "op": "reduce_even_index"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "0",
+                    "2"
+                ]
+            }
+        },
+        {
+            "id": "crawler-reduce-on-empty-selection",
+            "op": "crawler",
+            "content": "<html><body><p>0</p></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "article"
+                },
+                {
+                    "op": "reduce_has_attr",
+                    "attr": "id"
+                }
+            ],
+            "inspect": {
+                "op": "each_text"
+            },
+            "out": {
+                "ok": true,
+                "value": []
+            }
+        },
+        {
+            "id": "crawler-ancestors-of-a-child-of-body",
+            "op": "crawler",
+            "content": "<html><body><div id=\"d\">x</div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "#d"
+                },
+                {
+                    "op": "ancestors"
+                }
+            ],
+            "inspect": {
+                "op": "each_node_name"
+            },
+            "out": {
+                "ok": true,
+                "value": [
+                    "body",
+                    "html"
+                ]
+            }
+        },
+        {
+            "id": "crawler-ancestors-of-nothing",
+            "op": "crawler",
+            "content": "<html><body><div id=\"d\">x</div></body></html>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "article"
+                },
+                {
+                    "op": "ancestors"
+                }
+            ],
+            "inspect": {
+                "op": "each_node_name"
+            },
+            "out": {
+                "ok": false,
+                "error_class": "InvalidArgumentException",
+                "message": "The current node list is empty."
+            }
+        },
+        {
+            "id": "crawler-charset-meta-windows-1251",
+            "op": "crawler",
+            "content_hex": "3c68746d6c3e3c686561643e3c6d65746120636861727365743d2277696e646f77732d31323531223e3c2f686561643e3c626f64793e3c703ecff0e8e2e5f220ece8f03c2f703e3c2f626f64793e3c2f68746d6c3e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Привет мир"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-shift-jis",
+            "op": "crawler",
+            "content_hex": "3c68746d6c3e3c686561643e3c6d65746120687474702d65717569763d22436f6e74656e742d547970652220636f6e74656e743d22746578742f68746d6c3b20636861727365743d53686966745f4a4953223e3c2f686561643e3c626f64793e3c703e93fa967b8cea2087403c2f703e3c2f626f64793e3c2f68746d6c3e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "日本語 ①"
+            }
+        },
+        {
+            "id": "crawler-charset-latin1-without-meta",
+            "op": "crawler",
+            "content_hex": "3c703ee920fc3c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é ü"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-utf-16-ignored",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d225554462d3136223e3c703ee93c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-utf-16-label-replaced",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d225554462d3136223e3c703ee93c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "meta"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "charset"
+            },
+            "out": {
+                "ok": true,
+                "value": "ISO-8859-1"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-unknown-label-reads-utf-8",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d226370343337223e3c703ee93c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "�"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-unknown-label-kept",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d226370343337223e3c703ee93c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "meta"
+                }
+            ],
+            "inspect": {
+                "op": "attr",
+                "name": "charset"
+            },
+            "out": {
+                "ok": true,
+                "value": "cp437"
+            }
+        },
+        {
+            "id": "crawler-charset-utf-8-bom-kept-as-text",
+            "op": "crawler",
+            "content_hex": "efbbbf3c703e783c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "body"
+                }
+            ],
+            "inspect": {
+                "op": "html"
+            },
+            "out": {
+                "ok": true,
+                "value": "﻿<p>x</p>"
+            }
+        },
+        {
+            "id": "crawler-charset-utf-16-bom-not-sniffed",
+            "op": "crawler",
+            "content_hex": "fffe3c0070003e0078003c002f0070003e00",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "count"
+            },
+            "out": {
+                "ok": true,
+                "value": 0
+            }
+        },
+        {
+            "id": "crawler-charset-meta-in-a-comment-counts",
+            "op": "crawler",
+            "content_hex": "3c212d2d203c6d65746120636861727365743d2277696e646f77732d31323531223e202d2d3e3c703ecff0e8e2e5f23c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Привет"
+            }
+        },
+        {
+            "id": "crawler-charset-meta-with-blanks-and-uppercase",
+            "op": "crawler",
+            "content_hex": "3c4d45544120434f4e54454e543d2778273e3c2f6d6574613e3c703ecff0e8e2e5f23c2f703e3c6d65746120687474702d65717569763d27436f6e74656e742d547970652720636f6e74656e743d27746578742f68746d6c3b2063686172736574203d2057494e444f57532d31323531273e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Привет"
+            }
+        },
+        {
+            "id": "crawler-charset-second-meta-is-not-read",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d225554462d3136223e3c6d65746120636861727365743d2277696e646f77732d31323531223e3c703ecff0e8e2e5f23c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Ïðèâåò"
+            }
+        },
+        {
+            "id": "crawler-charset-x-user-defined",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d27782d757365722d646566696e6564273e3c703ec3a93c2f703e",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": ""
+            }
+        },
+        {
+            "id": "crawler-charset-given-utf-16le",
+            "op": "crawler",
+            "content_hex": "fffe3c0070003e00e9002000ac203c002f0070003e00",
+            "mode": "html",
+            "charset": "UTF-16LE",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
+        },
+        {
+            "id": "crawler-charset-given-utf-16be",
+            "op": "crawler",
+            "content_hex": "feff003c0070003e00e9002020ac003c002f0070003e",
+            "mode": "html",
+            "charset": "utf-16be",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
+        },
+        {
+            "id": "crawler-charset-given-unknown-sniffs-a-meta",
+            "op": "crawler",
+            "content_hex": "3c6d65746120636861727365743d2773686966745f6a6973273e3c703e93fa967b8cea3c2f703e",
+            "mode": "html",
+            "charset": "bogus",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "日本語"
+            }
+        },
+        {
+            "id": "crawler-charset-given-unknown-sniffs-a-bom",
+            "op": "crawler",
+            "content_hex": "fffe3c0070003e00e9002000ac203c002f0070003e00",
+            "mode": "html",
+            "charset": "bogus",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
+        },
+        {
+            "id": "crawler-charset-given-unknown-reads-utf-8",
+            "op": "crawler",
+            "content_hex": "3c703e93fa967b8cea3c2f703e",
+            "mode": "html",
+            "charset": "bogus",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "���{��"
+            }
+        },
+        {
+            "id": "crawler-charset-given-unknown-skips-a-comment",
+            "op": "crawler",
+            "content_hex": "3c212d2d203c6d65746120636861727365743d2777696e646f77732d31323531273e202d2d3e3c703ee93c2f703e",
+            "mode": "html",
+            "charset": "bogus",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "�"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-iso-8859-1",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2249534f2d383835392d31223f3e3c723e3c703ee920fc3c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é ü"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-iso-8859-1-controls",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2249534f2d383835392d31223f3e3c723e3c703e80933c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": ""
+            }
+        },
+        {
+            "id": "crawler-xml-charset-windows-1252",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2277696e646f77732d31323532223f3e3c723e3c703e8093943c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "€“”"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-us-ascii",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2255532d4153434949223f3e3c723e3c703e6162633c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "abc"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-koi8-r",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d224b4f49382d52223f3e3c723e3c703ef0d2c9d7c5d43c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "Привет"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-shift-jis",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2253686966745f4a4953223f3e3c723e3c703e93fa967b8cea3c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "日本語"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-iso-2022-jp",
+            "op": "crawler",
+            "content_hex": "3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2249534f2d323032322d4a50223f3e3c723e3c703e1b2442467c4b5c386c1b28423c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "日本語"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-utf-16le-bom",
+            "op": "crawler",
+            "content_hex": "fffe3c003f0078006d006c002000760065007200730069006f006e003d00220031002e0030002200200065006e0063006f00640069006e0067003d0022005500540046002d003100360022003f003e003c0072003e003c0070003e00e9002000ac203c002f0070003e003c002f0072003e00",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-utf-16be-bom",
+            "op": "crawler",
+            "content_hex": "feff003c003f0078006d006c002000760065007200730069006f006e003d00220031002e0030002200200065006e0063006f00640069006e0067003d0022005500540046002d003100360022003f003e003c0072003e003c0070003e00e9002020ac003c002f0070003e003c002f0072003e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-utf-16-without-bom",
+            "op": "crawler",
+            "content_hex": "3c003f0078006d006c002000760065007200730069006f006e003d00220031002e00300022003f003e003c0072003e003c0070003e00e9003c002f0070003e003c002f0072003e00",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-utf-8-bom",
+            "op": "crawler",
+            "content_hex": "efbbbf3c3f786d6c2076657273696f6e3d22312e302220656e636f64696e673d2249534f2d383835392d31223f3e3c723e3c703ee93c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é"
+            }
+        },
+        {
+            "id": "crawler-xml-charset-utf-8-without-declaration",
+            "op": "crawler",
+            "content_hex": "3c723e3c703ec3a920e282ac3c2f703e3c2f723e",
+            "content_type": "application/xml",
+            "steps": [
+                {
+                    "op": "filter_xpath",
+                    "xpath": "//p"
+                }
+            ],
+            "inspect": {
+                "op": "text"
+            },
+            "out": {
+                "ok": true,
+                "value": "é €"
+            }
         }
     ]
 }
