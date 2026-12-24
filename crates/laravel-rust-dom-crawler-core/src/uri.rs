@@ -2,7 +2,7 @@
 //!
 //! Ported from `symfony/dom-crawler` v8.2.1 (`UriResolver.php` and `AbstractUriElement.php`). The
 //! resolver asks PHP's `parse_url()` two questions: has this string a scheme, and what is the path
-//! of this one. PHP answers with rules of its own, which [`php_parse_url`] follows.
+//! of this one. PHP answers with rules of its own, which `php_parse_url` follows.
 
 use crate::error::{Error, Result};
 

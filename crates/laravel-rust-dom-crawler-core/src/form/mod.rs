@@ -61,7 +61,7 @@ impl Form {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidNodeType`], [`Error::MissingFormAncestor`],
+    /// Returns [`Error::NotAnElement`], [`Error::MissingFormAncestor`],
     /// [`Error::RelativeUriWithoutBase`], or [`Error::LimitExceeded`].
     pub fn new(
         doc: Arc<Document>,
