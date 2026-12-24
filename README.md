@@ -1,7 +1,7 @@
 # laravel-rust-dom-crawler
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-dom-crawler/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-dom-crawler/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/dom-crawler/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20331%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT AND BSD-3-Clause](https://img.shields.io/badge/licence-MIT%20AND%20BSD--3--Clause-blue?style=flat)](#status-and-licence) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-dom-crawler/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-dom-crawler/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-dom-crawler?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-dom-crawler) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-dom-crawler?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-dom-crawler) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20331%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT AND BSD-3-Clause](https://img.shields.io/badge/licence-MIT%20AND%20BSD--3--Clause-blue?style=flat)](#status-and-licence) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`symfony/dom-crawler`](https://github.com/symfony/dom-crawler) and [`symfony/css-selector`](https://github.com/symfony/css-selector): CSS3/4 selector to XPath 1.0 compilation, bounded HTML5/XML DOM traversal, URI resolution, links, images, HTML forms, and Laravel response integration.
@@ -11,7 +11,7 @@ Community package, not affiliated with Laravel.
 ## Quick start
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler
+cargo add laravel-rust-dom-crawler@0.1
 ```
 
 The example below compiles and runs in CI ([`crates/laravel-rust-dom-crawler/examples/quickstart.rs`](crates/laravel-rust-dom-crawler/examples/quickstart.rs)):
@@ -106,13 +106,13 @@ The other API differences are Rust idioms:
 For a Laravel for Rust application (includes `TestResponseExt` and `HttpResponseExt`):
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler
+cargo add laravel-rust-dom-crawler@0.1
 ```
 
 For framework-free usage (CSS selector compiler, HTML5/XML crawler, XPath 1.0, URI resolver, links, images, and forms):
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler-core
+cargo add laravel-rust-dom-crawler-core@0.1
 ```
 
 Configure document size, node count, nesting depth, selector complexity, and XPath step limits with `Limits::new()` passed to `Crawler::with_limits` or `CssSelectorConverter::with_limits`. See [the documentation](docs/index.md) for guides, cookbook recipes, and [security notes](docs/security.md).

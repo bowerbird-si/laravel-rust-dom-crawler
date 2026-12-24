@@ -12,13 +12,13 @@ Install `laravel-rust-dom-crawler`, compile CSS selectors to XPath, crawl HTML o
 Add the adapter crate to a Laravel for Rust application:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler
+cargo add laravel-rust-dom-crawler@0.1
 ```
 
 Or add the framework-free core crate directly:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler-core
+cargo add laravel-rust-dom-crawler-core@0.1
 ```
 
 ## Minimal runnable example

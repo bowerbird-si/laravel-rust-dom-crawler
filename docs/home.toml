@@ -1,6 +1,6 @@
 tagline = "CSS3 selector compiler and HTML/XML DOM crawler for Laravel for Rust."
 lead = "Rust port of symfony/dom-crawler and symfony/css-selector v8.2.1 with bounded HTML5/XML parsing, DTD rejection, XPath 1.0 evaluation, URI resolution, forms, and Laravel TestResponse/HTTP client integration."
-install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-dom-crawler laravel-rust-dom-crawler"
+install = "cargo add laravel-rust-dom-crawler@0.1"
 
 [[feature]]
 title = "CSS3/4 to XPath compiler"
