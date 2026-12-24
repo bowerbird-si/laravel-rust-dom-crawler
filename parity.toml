@@ -31,7 +31,7 @@ source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-22
+verified = 2026-12-24
 
 # ---------------------------------------------------------------------------
 # CSS3 selector to XPath compilation (symfony/css-selector v8.2.1)

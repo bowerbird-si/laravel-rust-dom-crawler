@@ -68,7 +68,7 @@ fn run(html: &str) -> Result<(), Error> {
 
 ## Deliberate differences
 
-31 of the 36 abilities in `parity.toml` match PHP's behaviour across the 325 shared PHP conformance fixtures. Five differ on purpose, each with the reason in `parity.toml` and a test that shows the port's answer:
+31 of the 36 abilities in `parity.toml` match PHP's behaviour across the 331 shared PHP conformance fixtures. Five differ on purpose, each with the reason in `parity.toml` and a test that shows the port's answer:
 
 - **HTML:** PHP's parser (lexbor) drops what follows some void tags inside SVG or MathML, and rebuilds an open formatting element inside a following `<textarea>`. The port keeps the WHATWG result. See [Selectors and XPath](selectors-and-xpath.md#filtering-with-css-and-xpath). The charsets are found as PHP finds them, but the bytes are decoded with the encodings of the Encoding Standard: PHP's parser has no characters for the second half of Shift_JIS (lead bytes `E1` to `FB`: the rarer kanji and the vendor rows) and answers `U+FFFD` for them, and reads the `replacement` encoding as an empty document where the port keeps its single `U+FFFD`.
 - **XML:** malformed XML, a DTD and an undeclared namespace prefix are `Error::XmlParse`, where PHP answers with an empty crawler, reads the DTD, or keeps the name without a namespace. XML bytes are decoded from a byte order mark or from the encoding the declaration names; an encoding that only libxml2 knows, such as `UTF-7`, is `Error::XmlParse` too, and the CJK encodings are read with the tables of the Encoding Standard, where PHP refuses some byte sequences and reads others. See [Troubleshooting](troubleshooting.md).

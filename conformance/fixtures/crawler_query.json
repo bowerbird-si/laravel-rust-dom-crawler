@@ -2925,6 +2925,108 @@
                 "ok": true,
                 "value": "é €"
             }
+        },
+        {
+            "id": "crawler-html-drops-control-characters",
+            "op": "crawler",
+            "content": "<p>a\u0001\bb\u000b\f\u000e\u001fc\t\n\rd</p>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "html"
+            },
+            "out": {
+                "ok": true,
+                "value": "abc\t\n\nd"
+            }
+        },
+        {
+            "id": "crawler-outer-html-drops-control-characters-in-attributes",
+            "op": "crawler",
+            "content": "<p x=\"a\u0003b\" y=\"ab\">t</p>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "p"
+                }
+            ],
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<p x=\"ab\" y=\"ab\">t</p>"
+            }
+        },
+        {
+            "id": "crawler-outer-html-uri-attribute-drops-control-characters",
+            "op": "crawler",
+            "content": "<a href=\"a\u0001b\">x</a>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "a"
+                }
+            ],
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<a href=\"ab\">x</a>"
+            }
+        },
+        {
+            "id": "crawler-html-script-keeps-control-characters",
+            "op": "crawler",
+            "content": "<script>a\u0003b</script>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "script"
+                }
+            ],
+            "inspect": {
+                "op": "html"
+            },
+            "out": {
+                "ok": true,
+                "value": "a\u0003b"
+            }
+        },
+        {
+            "id": "crawler-html-bom-after-a-script-is-kept",
+            "op": "crawler",
+            "content": "﻿<p>x</p>",
+            "steps": [
+                {
+                    "op": "filter",
+                    "selector": "body"
+                }
+            ],
+            "inspect": {
+                "op": "html"
+            },
+            "out": {
+                "ok": true,
+                "value": "﻿<p>x</p>"
+            }
+        },
+        {
+            "id": "crawler-html-bom-in-head-text-is-kept",
+            "op": "crawler",
+            "content": "<script>a</script>﻿<p>x</p>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<html><head><script>a</script></head><body>﻿<p>x</p></body></html>"
+            }
         }
     ]
 }
