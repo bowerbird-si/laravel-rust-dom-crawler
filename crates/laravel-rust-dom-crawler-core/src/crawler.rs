@@ -850,14 +850,15 @@ impl Crawler {
 
         // The kind of the first result decides: a node-set takes the node-sets of every node and
         // drops the scalars, a scalar takes the scalars and drops the node-sets.
+        let everywhere = self.namespaces_everywhere(doc, &prefixes);
         let mut evaluation = EvalCtx::new(doc);
         let mut node_results: Option<Vec<CrawlerNode>> = None;
         let mut seen = HashSet::new();
         let mut scalars: Vec<ScalarValue> = Vec::new();
 
         for &node in &self.nodes {
-            let ns = self.namespaces_for_node(doc, node, &prefixes);
-            match evaluation.evaluate(&expr, node, ns)? {
+            let ns = self.namespaces_for_node(doc, node, &everywhere, &prefixes);
+            match evaluation.evaluate(&expr, node, &ns)? {
                 XPathValue::NodeSet(refs) => {
                     let list = node_results.get_or_insert_with(Vec::new);
                     collect(doc, refs, &mut seen, list);
@@ -1282,12 +1283,13 @@ impl Crawler {
         let expr = parse_xpath(xpath, &self.limits)?;
         let prefixes = find_namespace_prefixes(xpath);
 
+        let everywhere = self.namespaces_everywhere(doc, &prefixes);
         let mut evaluation = EvalCtx::new(doc);
         let mut matched = Vec::new();
         let mut seen = HashSet::new();
         for &node in &self.nodes {
-            let ns = self.namespaces_for_node(doc, node, &prefixes);
-            if let XPathValue::NodeSet(refs) = evaluation.evaluate(&expr, node, ns)? {
+            let ns = self.namespaces_for_node(doc, node, &everywhere, &prefixes);
+            if let XPathValue::NodeSet(refs) = evaluation.evaluate(&expr, node, &ns)? {
                 collect(doc, refs, &mut seen, &mut matched);
             }
         }
@@ -1302,22 +1304,41 @@ impl Crawler {
         let xpath = converter.to_xpath(selector)?;
         let expr = parse_xpath(&xpath, &self.limits)?;
         let prefixes = find_namespace_prefixes(&xpath);
-        let ns = self.namespaces_for_node(doc, root, &prefixes);
+        let ns = self.namespaces_for_node(doc, root, &self.namespaces_everywhere(doc, &prefixes), &prefixes);
 
         let mut out = Vec::new();
-        if let XPathValue::NodeSet(refs) = EvalCtx::new(doc).evaluate(&expr, root, ns)? {
+        if let XPathValue::NodeSet(refs) = EvalCtx::new(doc).evaluate(&expr, root, &ns)? {
             out.extend(refs);
         }
         Ok(out)
     }
 
+    /// What the prefixes of an expression are bound to where the scope of a node binds them
+    /// nowhere: what was registered, else what the document declares anywhere under the default
+    /// prefix. It is the same for every node of a document, and read once per expression.
+    fn namespaces_everywhere(&self, doc: &Document, prefixes: &[String]) -> HashMap<String, String> {
+        let mut resolved = HashMap::new();
+        for prefix in prefixes {
+            if let Some(uri) = self.namespaces.get(prefix) {
+                resolved.insert(prefix.clone(), uri.clone());
+            } else if let Some(uri) = doc.discover_namespace(prefix, &self.default_namespace_prefix) {
+                resolved.insert(prefix.clone(), uri);
+            }
+        }
+        resolved
+    }
+
+    /// What the prefixes of an expression are bound to for `node`: what the document declares
+    /// around it, else what they are bound to everywhere (`everywhere`, as
+    /// [`Self::namespaces_everywhere`] has it).
     fn namespaces_for_node(
         &self,
         doc: &Document,
         node: CrawlerNode,
+        everywhere: &HashMap<String, String>,
         prefixes: &[String],
     ) -> HashMap<String, String> {
-        let mut resolved = HashMap::new();
+        let mut resolved = everywhere.clone();
         let in_document = matches!(
             node.node_id().and_then(|id| doc.node(id)).map(|n| &n.kind),
             Some(NodeKind::Document)
@@ -1327,16 +1348,11 @@ impl Crawler {
             CrawlerNode::Node(id) => id,
             CrawlerNode::Attribute { owner, .. } | CrawlerNode::Namespace { owner, .. } => owner,
         };
+        if in_document {
+            return resolved;
+        }
         for prefix in prefixes {
-            if !in_document && let Some(uri) = doc.lookup_namespace_uri(scoped, prefix) {
-                resolved.insert(prefix.clone(), uri);
-                continue;
-            }
-            if let Some(uri) = self.namespaces.get(prefix) {
-                resolved.insert(prefix.clone(), uri.clone());
-                continue;
-            }
-            if let Some(uri) = doc.discover_namespace(prefix, &self.default_namespace_prefix) {
+            if let Some(uri) = doc.lookup_namespace_uri(scoped, prefix) {
                 resolved.insert(prefix.clone(), uri);
             }
         }

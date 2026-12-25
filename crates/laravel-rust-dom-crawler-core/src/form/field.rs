@@ -1170,13 +1170,8 @@ fn is_in_disabled_fieldset(doc: &Document, mut child: NodeId) -> bool {
             && el.name == "fieldset"
             && el.has_attr("disabled")
         {
-            let first_legend = doc.node(parent).and_then(|p| {
-                p.children
-                    .iter()
-                    .copied()
-                    .find(|&c| doc.element(c).is_some_and(|ce| ce.name == "legend"))
-            });
-            if first_legend != Some(child) {
+            // The document keeps which `legend` comes first: it is not read for every field.
+            if doc.first_legend(parent) != Some(child) {
                 return true;
             }
         }
@@ -1313,5 +1308,75 @@ fn parse_html_leading_uint(s: &str) -> Option<u32> {
         None
     } else {
         digits.parse::<u32>().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_node_disabled;
+    use crate::dom::arena::{Attr, Document, ElementData, NodeId, NodeKind};
+    use crate::limits::Limits;
+
+    /// Whether each of the fields is disabled.
+    fn disabled(doc: &Document, fields: [NodeId; 3]) -> [bool; 3] {
+        fields.map(|node| is_node_disabled(doc, node))
+    }
+
+    fn element(name: &str, attrs: &[(&str, &str)]) -> NodeKind {
+        NodeKind::Element(ElementData {
+            name: name.to_owned(),
+            local_name: name.to_owned(),
+            prefix: None,
+            namespace_uri: None,
+            attrs: attrs
+                .iter()
+                .map(|(name, value)| Attr {
+                    name: (*name).to_owned(),
+                    local_name: (*name).to_owned(),
+                    prefix: None,
+                    namespace_uri: None,
+                    value: (*value).to_owned(),
+                })
+                .collect(),
+            ns_decls: Vec::new(),
+        })
+    }
+
+    /// The `disabled` of a fieldset ends at its first `legend`. Which legend is the first is kept
+    /// with the tree as it changes: an element without a document is not one of these.
+    #[test]
+    fn a_disabled_fieldset_ends_at_its_first_legend() {
+        let mut doc = Document::new(true, Limits::default());
+        let fieldset = doc.alloc(element("fieldset", &[("disabled", "")]));
+        let first = doc.alloc(element("legend", &[]));
+        let second = doc.alloc(element("legend", &[]));
+        let after = doc.alloc(element("input", &[("name", "after")]));
+        let in_first = doc.alloc(element("input", &[("name", "first")]));
+        let in_second = doc.alloc(element("input", &[("name", "second")]));
+        doc.append_child(fieldset, first);
+        doc.append_child(fieldset, second);
+        doc.append_child(fieldset, after);
+        doc.append_child(first, in_first);
+        doc.append_child(second, in_second);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [false, true, true]);
+
+        // Without the first legend the next one is the first, and what it held is in no fieldset.
+        doc.detach(first);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [false, false, true]);
+
+        // Appended again it is the last legend, which does not end the fieldset's `disabled`.
+        doc.append_child(fieldset, first);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [true, false, true]);
+
+        doc.detach(second);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [false, false, true]);
+
+        // A legend inserted before the first one takes its place.
+        let new = doc.alloc(element("legend", &[]));
+        doc.insert_before(first, new);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [true, false, true]);
+
+        doc.detach(new);
+        assert_eq!(disabled(&doc, [in_first, in_second, after]), [false, false, true]);
     }
 }

@@ -80,7 +80,7 @@ Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/larav
 <!-- /kit:parity -->
 
 <!-- kit:counts -->
-75 tests · 331 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
+85 tests · 331 PHP fixtures · 5 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Differences from PHP

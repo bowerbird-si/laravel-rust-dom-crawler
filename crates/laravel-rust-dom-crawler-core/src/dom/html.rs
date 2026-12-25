@@ -322,6 +322,8 @@ impl TreeSink for ArenaSink {
                 }
             }
         }
+        // What the element declares may have grown: it is read from the element again.
+        doc.forget_declared_namespaces(*target);
     }
 
     fn remove_from_parent(&self, target: &Self::Handle) {

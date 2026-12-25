@@ -101,10 +101,10 @@ impl<'a> EvalCtx<'a> {
         &mut self,
         expr: &Expr,
         context_node: NodeRef,
-        namespaces: HashMap<String, String>,
+        namespaces: &HashMap<String, String>,
     ) -> Result<XPathValue> {
-        if self.namespaces != namespaces {
-            self.namespaces = namespaces;
+        if self.namespaces != *namespaces {
+            self.namespaces = namespaces.clone();
             self.context_free.clear();
         }
         self.steps_used = 0;
@@ -441,7 +441,11 @@ impl EvalCtx<'_> {
                 if let NodeRef::Node(id) = ctx
                     && self.doc.element(id).is_some()
                 {
+                    // Each namespace the axis gives the element is a step, as each node the
+                    // `descendant` axis gives is: a document of many namespaces cannot cost
+                    // more than the budget.
                     for index in 0..self.doc.namespaces_in_scope(id).len() {
+                        self.tick()?;
                         let namespace = NodeRef::Namespace { owner: id, index };
                         if self.matches_node_test(namespace, axis, test) {
                             out.push(namespace);
@@ -827,17 +831,7 @@ impl EvalCtx<'_> {
         let eq_bool = |a: bool, b: bool| if negate { a != b } else { a == b };
 
         match (left, right) {
-            (XPathValue::NodeSet(l), XPathValue::NodeSet(r)) => {
-                for a in l {
-                    let sa = self.string_value_of(*a);
-                    for b in r {
-                        if eq(&sa, &self.string_value_of(*b)) {
-                            return true;
-                        }
-                    }
-                }
-                false
-            }
+            (XPathValue::NodeSet(l), XPathValue::NodeSet(r)) => self.node_sets_equal(l, r, negate),
             (XPathValue::NodeSet(ns), other) | (other, XPathValue::NodeSet(ns)) => match other {
                 XPathValue::Boolean(b) => eq_bool(!ns.is_empty(), *b),
                 XPathValue::Number(n) => ns
@@ -853,6 +847,60 @@ impl EvalCtx<'_> {
                 eq_num(self.to_number(left), self.to_number(right))
             }
             _ => eq(&self.to_string(left), &self.to_string(right)),
+        }
+    }
+
+    /// Whether the string value of a node of one set equals that of a node of the other, or
+    /// differs from it with `differ`. Each value is read once: the sets are not read pair by pair.
+    fn node_sets_equal(&self, left: &[NodeRef], right: &[NodeRef], differ: bool) -> bool {
+        if left.is_empty() || right.is_empty() {
+            return false;
+        }
+        let first = self.string_value_of(left[0]);
+        let one_value = |nodes: &[NodeRef]| nodes.iter().all(|node| self.string_value_of(*node) == first);
+        // Two values differ unless every value of both sets is the same one.
+        if differ {
+            return !(one_value(left) && one_value(right));
+        }
+        let mut values: HashSet<String> = HashSet::with_capacity(left.len());
+        for node in left {
+            values.insert(self.string_value_of(*node));
+        }
+        right
+            .iter()
+            .any(|node| values.contains(&self.string_value_of(*node)))
+    }
+
+    /// Whether the number of a node of one set compares with that of a node of the other set:
+    /// `<` and `<=` ask whether the least of the left is below the greatest of the right, `>` and
+    /// `>=` the other way round. A value that is not a number compares with nothing, and so does
+    /// a set that holds no number: its bounds are not the infinities a number can be.
+    fn node_sets_ordered(&self, left: &[NodeRef], right: &[NodeRef], op: BinaryOp) -> bool {
+        let least_and_most = |nodes: &[NodeRef]| -> Option<(f64, f64)> {
+            let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
+            let mut any = false;
+            for node in nodes {
+                let value = parse_xpath_number(&self.string_value_of(*node));
+                if !value.is_nan() {
+                    least = least.min(value);
+                    most = most.max(value);
+                    any = true;
+                }
+            }
+            any.then_some((least, most))
+        };
+        let Some((l_least, l_most)) = least_and_most(left) else {
+            return false;
+        };
+        let Some((r_least, r_most)) = least_and_most(right) else {
+            return false;
+        };
+        match op {
+            BinaryOp::Lt => l_least < r_most,
+            BinaryOp::Le => l_least <= r_most,
+            BinaryOp::Gt => l_most > r_least,
+            BinaryOp::Ge => l_most >= r_least,
+            _ => false,
         }
     }
 
@@ -872,17 +920,7 @@ impl EvalCtx<'_> {
             _ => false,
         };
         match (left, right) {
-            (XPathValue::NodeSet(l), XPathValue::NodeSet(r)) => {
-                for a in l {
-                    let na = parse_xpath_number(&self.string_value_of(*a));
-                    for b in r {
-                        if cmp(na, parse_xpath_number(&self.string_value_of(*b))) {
-                            return true;
-                        }
-                    }
-                }
-                false
-            }
+            (XPathValue::NodeSet(l), XPathValue::NodeSet(r)) => self.node_sets_ordered(l, r, op),
             // Next to a node-set a boolean stays one: both sides are compared as booleans.
             (XPathValue::NodeSet(_), XPathValue::Boolean(_))
             | (XPathValue::Boolean(_), XPathValue::NodeSet(_)) => {
@@ -966,12 +1004,8 @@ impl EvalCtx<'_> {
                         ids.next();
                     }
                     for id in ids {
-                        if let Some(el) = self.doc.get_element_by_xml_id(id) {
-                            let node = NodeRef::Node(el);
-                            if !found.contains(&node) {
-                                found.push(node);
-                            }
-                        }
+                        // The sort and the dedupe below leave each node once.
+                        found.extend(self.doc.get_element_by_xml_id(id).map(NodeRef::Node));
                     }
                 }
                 self.sort_and_dedup(&mut found);
@@ -1434,6 +1468,82 @@ mod tests {
     }
 
     const FIVE_P: &str = "<html><body><p class=\"x\">p1</p><p>p2</p><p class=\"x\">p3</p><p>p4</p><p class=\"x\">p5</p></body></html>";
+
+    /// Two node-sets compare, for `=`, `!=`, `<`, `<=`, `>` and `>=`, as libxml2 compares them:
+    /// by whether some node of one and some node of the other compare so, a value that is no
+    /// number comparing with nothing. The answers are PHP 8.5's.
+    #[test]
+    fn node_sets_compare_as_libxml2_compares_them() {
+        let crawler = Crawler::from_xml(r#"<r><a>1</a><a>x</a><b>2</b><b>y</b><c/></r>"#, None, None)
+            .expect("the XML parses");
+        for (xpath, want) in [
+            ("//a = //b", false),
+            ("//a != //b", true),
+            ("//a[1] != //b[2]", true),
+            ("//a[1] != //a[1]", false),
+            ("//a = //a", true),
+            ("//c = //a", false),
+            ("//c != //a", true),
+            ("//a != //a", true),
+            ("//a < //b", true),
+            ("//a < //b[2]", false),
+            ("//b > //a", true),
+            ("//b[2] >= //a", false),
+            ("//a[2] <= //b", false),
+            ("//a <= //b", true),
+            ("//a >= //b", false),
+            ("//b >= //a", true),
+            ("//b <= //a", false),
+            ("//c < //a", false),
+            ("//c > //a", false),
+            ("//z = //a", false),
+            ("//z != //a", false),
+            ("//z < //a", false),
+            ("//a = //z", false),
+            ("//a > //z", false),
+            ("//a != //z", false),
+        ] {
+            assert_eq!(
+                scalars(&crawler, xpath),
+                vec![ScalarValue::Boolean(want)],
+                "{xpath}"
+            );
+        }
+
+        // A set that holds no number compares with nothing, where a number too large to be one
+        // is an infinity that compares: `b` is 400 nines and `m` as many with a minus.
+        let nines = "9".repeat(400);
+        let numbers = Crawler::from_xml(
+            &format!(r#"<r><n>a</n><n>b</n><b>{nines}</b><m>-{nines}</m></r>"#),
+            None,
+            None,
+        )
+        .expect("the XML parses");
+        for (xpath, want) in [
+            ("//n <= //b", false),
+            ("//n >= //m", false),
+            ("//b >= //n", false),
+            ("//m <= //n", false),
+            ("//n < //b", false),
+            ("//n > //m", false),
+            ("//b > //n", false),
+            ("//m < //n", false),
+            ("//b <= //b", true),
+            ("//b >= //m", true),
+            ("//m <= //b", true),
+            ("//m >= //m", true),
+            ("//b < //b", false),
+            ("//n <= //n", false),
+            ("//b = //b", true),
+            ("//m != //b", true),
+        ] {
+            assert_eq!(
+                scalars(&numbers, xpath),
+                vec![ScalarValue::Boolean(want)],
+                "{xpath}"
+            );
+        }
+    }
 
     /// A last predicate that is an integer literal takes the n-th of the nodes the predicates
     /// before it keep; before it, each predicate counts the nodes it filters.

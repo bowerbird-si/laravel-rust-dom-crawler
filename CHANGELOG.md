@@ -6,6 +6,21 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Fixed
+
+- Large or unusual documents no longer take time that grows with the square of their size: an
+  XML document with many namespace declarations, a form with many fields in a disabled fieldset,
+  an XPath comparison of two large node-sets, `id()` with many IDs, and an expression with a
+  namespace prefix evaluated over many nodes.
+- Comparing two node-sets of numbers gives false where one holds no number and the other a number
+  too large to be one, as PHP 8.5 does.
+
+### Changed
+
+- The `namespace` axis counts its nodes against `Limits::max_xpath_steps`, as the other axes count
+  theirs: an expression that would list millions of namespace nodes ends in
+  `Error::LimitExceeded` instead of running for a long time.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

@@ -1,10 +1,11 @@
 //! Safe, bounded XML parser backed by `roxmltree` with DTD and external entities disabled.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use roxmltree::{Document as RoDoc, NodeType, ParsingOptions};
 
-use crate::dom::arena::{Attr, Document, ElementData, NodeId, NodeKind};
+use crate::dom::arena::{Attr, Document, ElementData, MANY_NAMESPACES, NodeId, NodeKind, XML_NAMESPACE_URI};
 use crate::dom::charset::declared_encoding;
 use crate::error::{Error, Result};
 use crate::limits::Limits;
@@ -106,8 +107,7 @@ pub(crate) fn parse_xml(content: &str, limits: &Limits) -> Result<Arc<Document>>
 
         let rn = frame.ro_node;
         if rn.is_element() {
-            let in_scope = doc.namespaces_in_scope(frame.parent_id);
-            let element = element_data(effective, rn, &in_scope);
+            let element = element_data(effective, rn, &doc, frame.parent_id);
             let new_id = doc.alloc(NodeKind::Element(element));
             doc.append_child(frame.parent_id, new_id);
             let children: Vec<_> = rn.children().collect();
@@ -155,11 +155,12 @@ pub(crate) fn parse_xml(content: &str, limits: &Limits) -> Result<Arc<Document>>
 }
 
 /// The element as libxml2 keeps it: its name, its attributes and its namespace declarations as
-/// the start tag writes them, each namespace read from the declarations in scope, which are
-/// `in_scope` on the parent followed by the element's own. `roxmltree` is not asked for any of
-/// it: it reports only what it resolves, and it resolves wrong an attribute such as `p:xmlns`,
-/// which it takes for a declaration of the default namespace.
-fn element_data(input: &str, rn: roxmltree::Node<'_, '_>, in_scope: &[(Option<&str>, &str)]) -> ElementData {
+/// the start tag writes them, each namespace read from the declarations in scope, which are the
+/// element's own, the last first, and else the nearest declared above it: `parent_id` is the
+/// element or the document it will hang under, as it is not linked yet. `roxmltree` is not asked
+/// for any of it: it reports only what it resolves, and it resolves wrong an attribute such as
+/// `p:xmlns`, which it takes for a declaration of the default namespace.
+fn element_data(input: &str, rn: roxmltree::Node<'_, '_>, doc: &Document, parent_id: NodeId) -> ElementData {
     let (name, written) = start_tag(input, rn.range().start);
     let mut own: Vec<(Option<&str>, String)> = Vec::new();
     for attr in &written {
@@ -173,17 +174,27 @@ fn element_data(input: &str, rn: roxmltree::Node<'_, '_>, in_scope: &[(Option<&s
             }
         }
     }
-    let bound: Vec<(Option<&str>, &str)> = in_scope
-        .iter()
-        .copied()
-        .chain(own.iter().map(|(prefix, uri)| (*prefix, uri.as_str())))
-        .collect();
+    // What the element declares is read once for each lookup when it declares many.
+    let declared: HashMap<Option<&str>, &str> = if own.len() > MANY_NAMESPACES {
+        own.iter()
+            .map(|(prefix, uri)| (prefix.as_deref(), uri.as_str()))
+            .collect()
+    } else {
+        HashMap::new()
+    };
     let namespace_of = |prefix: Option<&str>| {
-        bound
-            .iter()
-            .rev()
-            .find(|(declared, _)| *declared == prefix)
-            .map(|(_, uri)| (*uri).to_owned())
+        let declared_here = if declared.is_empty() {
+            own.iter()
+                .rev()
+                .find(|(declared, _)| declared.as_deref() == prefix)
+                .map(|(_, uri)| uri.as_str())
+        } else {
+            declared.get(&prefix).copied()
+        };
+        declared_here
+            .or_else(|| doc.namespace_in_scope_on(parent_id, prefix))
+            .or_else(|| (prefix == Some("xml")).then_some(XML_NAMESPACE_URI))
+            .map(ToOwned::to_owned)
     };
     let (prefix, local_name) = match name.split_once(':') {
         Some((prefix, local)) => (Some(prefix), local),

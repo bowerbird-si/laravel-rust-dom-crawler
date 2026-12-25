@@ -1,5 +1,6 @@
 //! Arena-based immutable DOM tree shared by `Crawler`, XPath evaluation, and forms.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dom::names::is_xml_name;
@@ -234,6 +235,58 @@ pub struct Document {
     /// Whether `outer_html()` writes characters beyond ASCII as `&#xHH;`: libxml2 does so for an
     /// XML document whose declaration names no encoding.
     numeric_char_refs: bool,
+    /// For each element that declares more than [`MANY_NAMESPACES`] namespaces, what it declares
+    /// for each of its prefixes: a lookup then does not read them all. What an element declares
+    /// after it was allocated is read from the element again.
+    declared_namespaces: HashMap<NodeId, DeclaredNamespaces>,
+    /// The first `legend` element of each element that has one, as the tree is linked and
+    /// unlinked: where the `disabled` of a fieldset ends.
+    first_legends: HashMap<NodeId, NodeId>,
+    /// The first element in document order for each `xml:id` value, from `finalize`: XPath's
+    /// `id()` then does not read the document for every id it is given. The document does not
+    /// change after it was read.
+    xml_ids: HashMap<String, NodeId>,
+}
+
+/// How many namespaces an element declares before the document keeps them as a map for it too.
+pub(crate) const MANY_NAMESPACES: usize = 8;
+
+/// What an element that declares many namespaces declares, for lookups by a prefix without
+/// reading them all: the first declaration of a prefix wins, as in the element.
+#[derive(Debug, Clone)]
+struct DeclaredNamespaces {
+    prefixed: HashMap<String, String>,
+    default: Option<String>,
+}
+
+impl DeclaredNamespaces {
+    fn of(declarations: &[(Option<String>, String)]) -> Self {
+        let mut declared = Self {
+            prefixed: HashMap::with_capacity(declarations.len()),
+            default: None,
+        };
+        for (prefix, uri) in declarations {
+            match prefix {
+                Some(prefix) => {
+                    declared
+                        .prefixed
+                        .entry(prefix.clone())
+                        .or_insert_with(|| uri.clone());
+                }
+                None => {
+                    declared.default.get_or_insert_with(|| uri.clone());
+                }
+            }
+        }
+        declared
+    }
+
+    fn get(&self, prefix: Option<&str>) -> Option<&str> {
+        match prefix {
+            Some(prefix) => self.prefixed.get(prefix).map(String::as_str),
+            None => self.default.as_deref(),
+        }
+    }
 }
 
 impl Document {
@@ -252,6 +305,9 @@ impl Document {
             doc_element: None,
             limits,
             numeric_char_refs: false,
+            declared_namespaces: HashMap::new(),
+            first_legends: HashMap::new(),
+            xml_ids: HashMap::new(),
         }
     }
 
@@ -320,6 +376,12 @@ impl Document {
     /// Allocates a new detached node in the arena.
     pub(crate) fn alloc(&mut self, kind: NodeKind) -> NodeId {
         let id = NodeId(self.nodes.len());
+        if let NodeKind::Element(el) = &kind
+            && el.ns_decls.len() > MANY_NAMESPACES
+        {
+            self.declared_namespaces
+                .insert(id, DeclaredNamespaces::of(&el.ns_decls));
+        }
         self.nodes.push(NodeData {
             kind,
             parent: None,
@@ -342,6 +404,7 @@ impl Document {
         if let Some(p) = self.nodes.get_mut(parent.0) {
             p.children.push(child);
         }
+        self.note_legend(parent, child, None);
     }
 
     /// Inserts `new_child` immediately before `sibling`.
@@ -353,13 +416,16 @@ impl Document {
         if let Some(c) = self.nodes.get_mut(new_child.0) {
             c.parent = Some(parent);
         }
+        let mut before = None;
         if let Some(p) = self.nodes.get_mut(parent.0) {
             if let Some(pos) = p.children.iter().position(|&id| id == sibling) {
                 p.children.insert(pos, new_child);
+                before = Some(sibling);
             } else {
                 p.children.push(new_child);
             }
         }
+        self.note_legend(parent, new_child, before);
     }
 
     /// Detaches `node` from its current parent, if any.
@@ -372,6 +438,50 @@ impl Document {
         {
             p.children.remove(pos);
         }
+        self.forget_legend(old_parent, node);
+    }
+
+    /// Keeps `child`, a `legend` that was linked to `parent`, as the parent's first where it had
+    /// none or where `child` was placed right before the one it had (`before`).
+    fn note_legend(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>) {
+        if self.is_legend(child)
+            && self
+                .first_legends
+                .get(&parent)
+                .is_none_or(|first| Some(*first) == before)
+        {
+            self.first_legends.insert(parent, child);
+        }
+    }
+
+    /// Drops `child`, a `legend` that left `parent`, from the first ones where it was one, and
+    /// keeps the parent's next legend.
+    fn forget_legend(&mut self, parent: NodeId, child: NodeId) {
+        if self.first_legends.get(&parent) != Some(&child) {
+            return;
+        }
+        self.first_legends.remove(&parent);
+        let next = self.nodes[parent.0]
+            .children
+            .iter()
+            .copied()
+            .find(|&id| self.is_legend(id));
+        if let Some(next) = next {
+            self.first_legends.insert(parent, next);
+        }
+    }
+
+    /// Whether `id` is a `legend` element.
+    fn is_legend(&self, id: NodeId) -> bool {
+        matches!(
+            self.nodes.get(id.0).map(|node| &node.kind),
+            Some(NodeKind::Element(el)) if el.name == "legend"
+        )
+    }
+
+    /// The first `legend` element of `parent`, which is where the `disabled` of a fieldset ends.
+    pub(crate) fn first_legend(&self, parent: NodeId) -> Option<NodeId> {
+        self.first_legends.get(&parent).copied()
     }
 
     /// Drops what PHP's `DOMDocument` refuses to hold when Symfony copies an HTML5 tree into it
@@ -410,6 +520,8 @@ impl Document {
                 .rev()
                 .map(|&child| (child, None)),
         );
+        // The elements a declaration was taken from.
+        let mut unindexed: Vec<NodeId> = Vec::new();
         while let Some((id, inherited)) = stack.pop() {
             let Some(node) = self.nodes.get_mut(id.0) else {
                 continue;
@@ -418,8 +530,13 @@ impl Document {
                 continue;
             };
             if let Some(uri) = &inherited {
+                let declared = el.ns_decls.len();
                 el.ns_decls
                     .retain(|(prefix, declared)| prefix.is_some() || declared != uri);
+                if el.ns_decls.len() != declared {
+                    // What the element declares changed: it is read from the element again.
+                    unindexed.push(id);
+                }
             }
             let default = el
                 .ns_decls
@@ -429,6 +546,9 @@ impl Document {
                 .map(|(_, uri)| uri.clone())
                 .or(inherited);
             stack.extend(node.children.iter().rev().map(|&child| (child, default.clone())));
+        }
+        for id in unindexed {
+            self.declared_namespaces.remove(&id);
         }
     }
 
@@ -443,8 +563,17 @@ impl Document {
                 c.parent = Some(to);
             }
         }
+        // What `to` kept as its first legend stays the first; the moved children give it one
+        // only where it had none. Only the moved children are read.
+        let moved_legend = children.iter().copied().find(|&id| self.is_legend(id));
         if let Some(target) = self.nodes.get_mut(to.0) {
-            target.children.extend(children);
+            target.children.extend(children.iter().copied());
+        }
+        self.first_legends.remove(&from);
+        if !self.first_legends.contains_key(&to)
+            && let Some(first) = moved_legend
+        {
+            self.first_legends.insert(to, first);
         }
     }
 
@@ -455,7 +584,28 @@ impl Document {
             .iter()
             .copied()
             .find(|&id| matches!(self.nodes[id.0].kind, NodeKind::Element(_)));
-        self.check_depth(self.limits.max_nesting_depth)
+        self.check_depth(self.limits.max_nesting_depth)?;
+        self.index_xml_ids();
+        Ok(())
+    }
+
+    /// Fills `xml_ids` with the first element in document order for each `xml:id` value. An
+    /// empty value matches nothing.
+    fn index_xml_ids(&mut self) {
+        self.xml_ids.clear();
+        let mut stack = vec![self.root];
+        while let Some(id) = stack.pop() {
+            if let Some(node) = self.nodes.get(id.0) {
+                if let NodeKind::Element(el) = &node.kind
+                    && let Some(value) = el.get_attr("xml:id").filter(|value| !value.is_empty())
+                {
+                    self.xml_ids.entry(value.to_owned()).or_insert(id);
+                }
+                for &child in node.children.iter().rev() {
+                    stack.push(child);
+                }
+            }
+        }
     }
 
     /// Iteratively verifies that no node exceeds `max_depth`.
@@ -516,7 +666,13 @@ impl Document {
             chain.push(at);
             current = self.parent(at);
         }
-        let mut list: Vec<(Option<&str>, &str)> = vec![(Some("xml"), XML_NAMESPACE_URI)];
+        // What the last declaration of each prefix says, kept by that prefix's first declaration,
+        // and where among the declarations it stands: the list is in that order, as moving a
+        // declaration to the end leaves it. Each declaration is read once.
+        let mut places: HashMap<Option<&str>, usize> = HashMap::new();
+        let mut found: Vec<(Option<&str>, &str)> = Vec::new();
+        let mut last: Vec<usize> = Vec::new();
+        let mut count = 0usize;
         for &element in chain.iter().rev() {
             let Some(declarations) = self.element(element).map(|el| &el.ns_decls) else {
                 continue;
@@ -526,10 +682,30 @@ impl Document {
                 if prefix == Some("xml") {
                     continue;
                 }
-                if let Some(place) = list.iter().position(|(listed, _)| *listed == prefix) {
-                    list.remove(place);
+                match places.get(&prefix) {
+                    Some(&at) => {
+                        found[at] = (prefix, uri.as_str());
+                        last[at] = count;
+                    }
+                    None => {
+                        places.insert(prefix, found.len());
+                        found.push((prefix, uri.as_str()));
+                        last.push(count);
+                    }
                 }
-                list.push((prefix, uri.as_str()));
+                count += 1;
+            }
+        }
+        let mut list = Vec::with_capacity(count + 1);
+        list.push((Some("xml"), XML_NAMESPACE_URI));
+        // The place in `found` of what was declared the `place`-th, none where no prefix was.
+        let mut by_last = vec![usize::MAX; count];
+        for (at, &place) in last.iter().enumerate() {
+            by_last[place] = at;
+        }
+        for at in by_last {
+            if at != usize::MAX {
+                list.push(found[at]);
             }
         }
         list
@@ -803,7 +979,7 @@ impl Document {
     /// `id()` can find.
     #[must_use]
     pub fn get_element_by_xml_id(&self, target_id: &str) -> Option<NodeId> {
-        self.get_element_by_attribute("xml:id", target_id)
+        self.xml_ids.get(target_id).copied()
     }
 
     /// Looks up the namespace URI in scope for `prefix` on `node` or its ancestors.
@@ -812,10 +988,8 @@ impl Document {
         loop {
             let node = self.nodes.get(id.0)?;
             if let NodeKind::Element(el) = &node.kind {
-                for (decl_prefix, uri) in &el.ns_decls {
-                    if decl_prefix.as_deref() == Some(prefix) && !uri.is_empty() {
-                        return Some(uri.clone());
-                    }
+                if let Some(uri) = self.own_namespace(id, Some(prefix)).filter(|uri| !uri.is_empty()) {
+                    return Some(uri.to_owned());
                 }
                 if el.prefix.as_deref() == Some(prefix)
                     && let Some(uri) = &el.namespace_uri
@@ -825,6 +999,38 @@ impl Document {
             }
             id = node.parent?;
         }
+    }
+
+    /// What the element `id` declares for `prefix`: its first declaration of it. An element that
+    /// declares many is read from the map the document keeps for it.
+    pub(crate) fn own_namespace(&self, id: NodeId, prefix: Option<&str>) -> Option<&str> {
+        if let Some(declared) = self.declared_namespaces.get(&id) {
+            return declared.get(prefix);
+        }
+        let el = self.element(id)?;
+        el.ns_decls
+            .iter()
+            .find(|(declared, _)| declared.as_deref() == prefix)
+            .map(|(_, uri)| uri.as_str())
+    }
+
+    /// What the namespaces in scope on `id` bind `prefix` to: the nearest declaration of it,
+    /// the element's own first. An empty URI is one too, as `xmlns=""` ends a default namespace.
+    pub(crate) fn namespace_in_scope_on(&self, id: NodeId, prefix: Option<&str>) -> Option<&str> {
+        let mut at = Some(id);
+        while let Some(id) = at {
+            if let Some(uri) = self.own_namespace(id, prefix) {
+                return Some(uri);
+            }
+            at = self.nodes[id.0].parent;
+        }
+        None
+    }
+
+    /// Forgets the map of what the element `id` declares: what it declares changed, and is read
+    /// from the element again.
+    pub(crate) fn forget_declared_namespaces(&mut self, id: NodeId) {
+        self.declared_namespaces.remove(&id);
     }
 
     /// Discovers a namespace URI anywhere in the document matching `Crawler::discoverNamespace()`.
