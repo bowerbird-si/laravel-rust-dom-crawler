@@ -16,7 +16,7 @@ authors.workspace = true
 
 [dependencies]
 laravel-rust.workspace = true
-laravel-rust-dom-crawler-core = { version = "0.1.0", path = "../laravel-rust-dom-crawler-core" }
+laravel-rust-dom-crawler-core = { version = "0.1.1", path = "../laravel-rust-dom-crawler-core" }
 
 [dev-dependencies]
 indexmap.workspace = true
