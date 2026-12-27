@@ -11,7 +11,7 @@ Community package, not affiliated with Laravel.
 ## Quick start
 
 ```shellscript
-cargo add laravel-rust-dom-crawler@0.1
+cargo add laravel-rust-dom-crawler@0.2
 ```
 
 The example below compiles and runs in CI ([`crates/laravel-rust-dom-crawler/examples/quickstart.rs`](crates/laravel-rust-dom-crawler/examples/quickstart.rs)):
@@ -106,13 +106,13 @@ The other API differences are Rust idioms:
 For a Laravel for Rust application (includes `TestResponseExt` and `HttpResponseExt`):
 
 ```shellscript
-cargo add laravel-rust-dom-crawler@0.1
+cargo add laravel-rust-dom-crawler@0.2
 ```
 
 For framework-free usage (CSS selector compiler, HTML5/XML crawler, XPath 1.0, URI resolver, links, images, and forms):
 
 ```shellscript
-cargo add laravel-rust-dom-crawler-core@0.1
+cargo add laravel-rust-dom-crawler-core@0.2
 ```
 
 Configure document size, node count, nesting depth, selector complexity, and XPath step limits with `Limits::new()` passed to `Crawler::with_limits` or `CssSelectorConverter::with_limits`. See [the documentation](docs/index.md) for guides, cookbook recipes, and [security notes](docs/security.md).
@@ -122,7 +122,7 @@ Configure document size, node count, nesting depth, selector complexity, and XPa
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-dom-crawler` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
+| `laravel-rust-dom-crawler` | `laravel-rust` 0.7 | 0.7.0 | 0.7.0 | 1.99 |
 | `laravel-rust-dom-crawler-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 

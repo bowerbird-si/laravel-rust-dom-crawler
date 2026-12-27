@@ -6,6 +6,25 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Requires `laravel-rust` 0.7 (was 0.5).
+
+### Changed
+
+- **Breaking:** requires `laravel-rust` 0.7 (was 0.5).
+
+### Migration from 0.1
+Update your dependencies in `Cargo.toml`:
+
+```toml
+[dependencies]
+laravel-rust = "0.7"
+laravel-rust-dom-crawler = "0.2"
+```
+
+If you use only `laravel-rust-dom-crawler-core`, update it to `"0.2"`. The core crate remains independent of Laravel.
+
 ## [0.1.1] - 2026-12-25
 
 ### Fixed

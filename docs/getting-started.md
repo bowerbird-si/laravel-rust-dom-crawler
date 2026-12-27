@@ -5,20 +5,20 @@ Install `laravel-rust-dom-crawler`, compile CSS selectors to XPath, crawl HTML o
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- For the Laravel adapter: `laravel-rust` 0.5. For standalone usage without the framework, depend on `laravel-rust-dom-crawler-core` directly.
+- For the Laravel adapter: `laravel-rust` 0.7. For standalone usage without the framework, depend on `laravel-rust-dom-crawler-core` directly.
 
 ## Installation
 
 Add the adapter crate to a Laravel for Rust application:
 
 ```shellscript
-cargo add laravel-rust-dom-crawler@0.1
+cargo add laravel-rust-dom-crawler@0.2
 ```
 
 Or add the framework-free core crate directly:
 
 ```shellscript
-cargo add laravel-rust-dom-crawler-core@0.1
+cargo add laravel-rust-dom-crawler-core@0.2
 ```
 
 ## Minimal runnable example
