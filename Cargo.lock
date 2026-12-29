@@ -1722,7 +1722,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-dom-crawler"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "indexmap",
  "laravel-rust",
@@ -1732,7 +1732,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-dom-crawler-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "encoding_rs",
  "html5ever",

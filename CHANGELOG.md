@@ -6,6 +6,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Fixed
+
+- limit XML namespace declarations
+
 ## [0.2.0] - 2026-12-27
 
 Requires `laravel-rust` 0.7 (was 0.5).
