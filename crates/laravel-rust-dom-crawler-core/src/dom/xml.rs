@@ -1,6 +1,6 @@
 //! Safe, bounded XML parser backed by `roxmltree` with DTD and external entities disabled.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use roxmltree::{Document as RoDoc, NodeType, ParsingOptions};
@@ -42,8 +42,8 @@ pub(crate) fn parse_xml(content: &str, limits: &Limits) -> Result<Arc<Document>>
         nodes_limit: u32::try_from(limits.max_nodes).unwrap_or(u32::MAX),
         entity_resolver: None,
     };
-    // Holds the copy of `effective` that the tree may be read from; see `without_prefixed_xmlns`.
-    let copy;
+    let budget = content.len().saturating_mul(4).max(1_000_000);
+    let copy = check_namespaces(effective, budget)?;
     let parsed = match RoDoc::parse_with_options(effective, options()) {
         // `roxmltree` 0.21 refuses the element where its misreading of `z:xmlns` as a declaration
         // of the default namespace clashes: with a real one, or with a value only the `xml`
@@ -54,13 +54,10 @@ pub(crate) fn parse_xml(content: &str, limits: &Limits) -> Result<Arc<Document>>
             error @ (roxmltree::Error::DuplicatedNamespace(..)
             | roxmltree::Error::UnexpectedXmlUri(_)
             | roxmltree::Error::UnexpectedXmlnsUri(_)),
-        ) => {
-            copy = without_prefixed_xmlns(effective);
-            match &copy {
-                Some(copy) => RoDoc::parse_with_options(copy, options()),
-                None => Err(error),
-            }
-        }
+        ) => match &copy {
+            Some(copy) => RoDoc::parse_with_options(copy, options()),
+            None => Err(error),
+        },
         parsed => parsed,
     };
     let ro = parsed.map_err(|error| match error {
@@ -233,13 +230,17 @@ fn element_data(input: &str, rn: roxmltree::Node<'_, '_>, doc: &Document, parent
     }
 }
 
-/// A copy of `content` in which an attribute whose local name is `xmlns` behind a prefix,
-/// `z:xmlns`, is named `z:xmln-` instead, or `None` when there is none. Comments, CDATA sections,
-/// processing instructions and attribute values are left alone.
-fn without_prefixed_xmlns(content: &str) -> Option<String> {
-    if !content.contains(":xmlns") {
-        return None;
+/// Charge each declaring element for the distinct prefixes in scope, including the default.
+/// Also prepare the fallback copy for prefixed attributes that roxmltree reads as declarations.
+fn check_namespaces(content: &str, budget: usize) -> Result<Option<String>> {
+    if !content.contains("xmlns") {
+        return Ok(None);
     }
+    let mut remaining = budget;
+    let mut depth = 0usize;
+    let mut scope = HashSet::new();
+    // Shadowing changes the binding but not the count. Only first bindings need undoing.
+    let mut bindings = Vec::new();
     let bytes = content.as_bytes();
     let mut copy: Option<String> = None;
     let mut kept_from = 0;
@@ -262,8 +263,10 @@ fn without_prefixed_xmlns(content: &str) -> Option<String> {
             i = after("?>");
         } else {
             // A tag: past its name, then its attributes, each with its value skipped whole.
-            i += 1 + usize::from(bytes.get(i + 1) == Some(&b'/'));
-            while i < bytes.len() && !is_xml_space(bytes[i]) && bytes[i] != b'>' {
+            let closing = bytes.get(i + 1) == Some(&b'/');
+            let mut declaring = false;
+            i += 1 + usize::from(closing);
+            while i < bytes.len() && !is_xml_space(bytes[i]) && !matches!(bytes[i], b'>' | b'/') {
                 i += 1;
             }
             loop {
@@ -278,7 +281,15 @@ fn without_prefixed_xmlns(content: &str) -> Option<String> {
                 while i < bytes.len() && !is_xml_space(bytes[i]) && !matches!(bytes[i], b'=' | b'>') {
                     i += 1;
                 }
-                if content[name_start..i].ends_with(":xmlns") {
+                let name = &content[name_start..i];
+                let prefixed = name.ends_with(":xmlns");
+                if let Some(prefix) = declares(name).or_else(|| prefixed.then_some(None)) {
+                    declaring = true;
+                    if scope.insert(prefix) {
+                        bindings.push((depth, prefix));
+                    }
+                }
+                if prefixed {
                     let out = copy.get_or_insert_with(|| String::with_capacity(content.len()));
                     out.push_str(&content[kept_from..i - "xmlns".len()]);
                     out.push_str("xmln-");
@@ -299,12 +310,32 @@ fn without_prefixed_xmlns(content: &str) -> Option<String> {
                     }
                 }
             }
+            if declaring {
+                remaining = remaining.checked_sub(scope.len()).ok_or(Error::LimitExceeded {
+                    limit: "max_namespaces",
+                    max: budget,
+                })?;
+            }
+            if closing {
+                depth = depth.saturating_sub(1);
+            }
+            if closing || bytes.get(i) == Some(&b'/') {
+                while let Some(&(level, prefix)) = bindings.last() {
+                    if level != depth {
+                        break;
+                    }
+                    scope.remove(&prefix);
+                    bindings.pop();
+                }
+            } else {
+                depth += 1;
+            }
         }
     }
-    copy.map(|mut copy| {
+    Ok(copy.map(|mut copy| {
         copy.push_str(&content[kept_from..]);
         copy
-    })
+    }))
 }
 
 /// An attribute of a start tag as written: its name and the text between its quotes.
@@ -505,6 +536,31 @@ mod tests {
     fn saved(xml: &str) -> String {
         let doc = parse_xml(xml, &Limits::new()).expect("the XML parses");
         doc.outer_html(doc.document_element().expect("a document element"))
+    }
+
+    #[test]
+    fn limit_xml_namespace_declarations() {
+        let declarations = (0..1000)
+            .map(|i| format!(" xmlns:p{i}='urn:{i}'"))
+            .collect::<String>();
+        let repeated = "<a xmlns:p0='urn:other'/>".repeat(999);
+        let document = |extra: &str| format!("<r><b{declarations}>{repeated}</b>{extra}</r>");
+        assert!(parse_xml(&document(""), &Limits::new()).is_ok());
+        assert!(matches!(
+            parse_xml(&document("<c xmlns:q='q'/>"), &Limits::new()),
+            Err(super::Error::LimitExceeded {
+                limit: "max_namespaces",
+                max: 1_000_000
+            })
+        ));
+
+        let mut larger = document("<c xmlns:q='q'/>");
+        larger.push_str(&" ".repeat(250_001 - larger.len()));
+        assert!(parse_xml(&larger, &Limits::new()).is_ok());
+
+        let xml = "<r xmlns:p='p'><!--<x xmlns:j='j'/>--><![CDATA[<a/>]]><?i a?><a xmlns:q='q' a='>'/><b xmlns:p='b'/></r>";
+        assert!(super::check_namespaces(xml, 4).is_ok());
+        assert!(super::check_namespaces(xml, 3).is_err());
     }
 
     /// libxml2 keeps a document as it is written: the prefix of each name, where a URI in scope
