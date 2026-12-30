@@ -1276,6 +1276,30 @@
                 "error_class": "InvalidArgumentException",
                 "message": "Input \"m\" cannot take \"3\" as a value (possible values: \"1\", \"2\")."
             }
+        },
+        {
+            "id": "form-zero-key",
+            "op": "form",
+            "uri": "https://example.com/",
+            "html": "<form method=\"post\"><input name=\"a\" value=\"first\"><input name=\"0[a]\" value=\"second\"><button>Send</button></form>",
+            "select": {
+                "by": "button",
+                "value": "Send"
+            },
+            "out": {
+                "ok": true,
+                "uri": "https://example.com/",
+                "method": "POST",
+                "name": "",
+                "values": {
+                    "a": "second"
+                },
+                "php_values": {
+                    "a": "second"
+                },
+                "files": {},
+                "php_files": {}
+            }
         }
     ]
 }

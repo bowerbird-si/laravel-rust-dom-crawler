@@ -1186,6 +1186,40 @@
       "op": "crawler",
       "content": "<script>a</script>\ufeff<p>x</p>",
       "inspect": {"op": "outer_html"}
+    },
+    {
+      "id": "crawler-noscript-markup",
+      "op": "crawler",
+      "content": "<body><noscript><b>x</b></noscript></body>",
+      "inspect": {
+        "op": "evaluate",
+        "xpath": "count(//noscript/b)"
+      }
+    },
+    {
+      "id": "crawler-formatting-order",
+      "op": "crawler",
+      "content": "<b z=\"1\" a=\"2\">x</b>",
+      "inspect": {
+        "op": "outer_html"
+      }
+    },
+    {
+      "id": "crawler-literal-comment",
+      "op": "crawler",
+      "content": "<body><!-- a &amp; &#65; --></body>",
+      "inspect": {
+        "op": "evaluate",
+        "xpath": "string(//comment())"
+      }
+    },
+    {
+      "id": "crawler-caption-cell",
+      "op": "crawler",
+      "content": "<table><caption>c<th>x</th></table>",
+      "inspect": {
+        "op": "outer_html"
+      }
     }
   ]
 }

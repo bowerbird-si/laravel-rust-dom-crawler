@@ -6,6 +6,16 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** XML namespace and duplicate attribute errors use new messages.
+
+### Migration from 0.2
+
+Namespace errors and duplicate XML attributes now use the same wording in Go and Rust.
+For example, `<a b="1" b="2"/>` gives `XML parse error: duplicate attribute 'b' at 1:10`.
+Match `Error::XmlParse` instead of comparing the message.
+
 ## [0.2.1] - 2026-12-30
 
 ### Fixed

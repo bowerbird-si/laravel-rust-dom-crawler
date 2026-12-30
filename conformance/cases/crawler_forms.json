@@ -352,6 +352,16 @@
       "html": "<form action=\"/s\" method=\"post\"><select name=\"m\" multiple><option value=\"1\">a</option><option value=\"2\">b</option></select></form>",
       "select": { "by": "css", "selector": "form" },
       "actions": [{ "op": "set_values", "values": { "m": ["1", "2", "3"] } }]
+    },
+    {
+      "id": "form-zero-key",
+      "op": "form",
+      "uri": "https://example.com/",
+      "html": "<form method=\"post\"><input name=\"a\" value=\"first\"><input name=\"0[a]\" value=\"second\"><button>Send</button></form>",
+      "select": {
+        "by": "button",
+        "value": "Send"
+      }
     }
   ]
 }

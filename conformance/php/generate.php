@@ -29,6 +29,19 @@ sort($files);
 foreach ($files as $file) {
     $group = basename($file, '.json');
     $cases = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+    if ($group === 'crawler_query') {
+        // Exercise both ID spellings on each element in the same PHP run.
+        foreach (['p', 'div', 'span'] as $tag) {
+            foreach (['id', 'xml:id'] as $attribute) {
+                $cases['cases'][] = [
+                    'id' => "crawler-id-$tag-" . str_replace(':', '-', $attribute),
+                    'op' => 'crawler',
+                    'content' => "<$tag $attribute='target'>x</$tag>",
+                    'inspect' => ['op' => 'evaluate', 'xpath' => "count(id('target'))"],
+                ];
+            }
+        }
+    }
     $out = [];
     foreach ($cases['cases'] as $case) {
         $entry = $case;

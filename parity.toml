@@ -26,12 +26,12 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 331
+count = 342
 source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-24
+verified = 2026-12-30
 
 # ---------------------------------------------------------------------------
 # CSS3 selector to XPath compilation (symfony/css-selector v8.2.1)

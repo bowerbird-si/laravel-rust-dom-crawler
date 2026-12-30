@@ -10,6 +10,24 @@ use crate::dom::charset::declared_encoding;
 use crate::error::{Error, Result};
 use crate::limits::Limits;
 
+// Keep namespace diagnostics independent of the reader's Display implementation.
+fn xml_message(error: roxmltree::Error) -> String {
+    use roxmltree::Error as Xml;
+    match error {
+        Xml::InvalidXmlPrefixUri(pos) => format!("wrong URI for prefix 'xml' at {pos}"),
+        Xml::UnexpectedXmlUri(pos) => format!("only 'xml' may use the XML namespace URI at {pos}"),
+        Xml::UnexpectedXmlnsUri(pos) => format!("reserved xmlns URI at {pos}"),
+        Xml::InvalidElementNamePrefix(pos) => format!("reserved prefix 'xmlns' at {pos}"),
+        Xml::DuplicatedNamespace(name, pos) if name.is_empty() => {
+            format!("duplicate default namespace at {pos}")
+        }
+        Xml::DuplicatedNamespace(name, pos) => format!("duplicate namespace '{name}' at {pos}"),
+        Xml::UnknownNamespace(name, pos) => format!("undeclared prefix '{name}' at {pos}"),
+        Xml::DuplicatedAttribute(name, pos) => format!("duplicate attribute '{name}' at {pos}"),
+        other => other.to_string(),
+    }
+}
+
 /// Parses XML content into a bounded arena [`Document`].
 ///
 /// Security: DTD declarations and external entities are always forbidden (`allow_dtd = false`,
@@ -65,7 +83,7 @@ pub(crate) fn parse_xml(content: &str, limits: &Limits) -> Result<Arc<Document>>
             limit: "max_nodes",
             max: limits.max_nodes,
         },
-        other => Error::XmlParse(other.to_string()),
+        other => Error::XmlParse(xml_message(other)),
     })?;
 
     let mut doc = Document::new(false, *limits);
@@ -523,6 +541,45 @@ mod tests {
     use crate::dom::arena::NodeKind;
     use crate::limits::Limits;
     use crate::{Crawler, EvalResult, ScalarValue};
+
+    #[test]
+    fn namespace_diagnostics_include_the_offending_position() {
+        for (xml, message) in [
+            (
+                r#"<a xmlns:q="http://www.w3.org/XML/1998/namespace"/>"#,
+                "only 'xml' may use the XML namespace URI at 1:4",
+            ),
+            (
+                r#"<a xmlns:p="urn:p" xmlns="http://www.w3.org/XML/1998/namespace"/>"#,
+                "only 'xml' may use the XML namespace URI at 1:20",
+            ),
+            (r#"<a xmlns:xml="urn:x"/>"#, "wrong URI for prefix 'xml' at 1:4"),
+            (r#"<a xmlns:xml=""/>"#, "wrong URI for prefix 'xml' at 1:4"),
+            (
+                r#"<a xmlns:p="urn:p" xmlns="http://www.w3.org/2000/xmlns/"/>"#,
+                "reserved xmlns URI at 1:20",
+            ),
+            (
+                r#"<a xmlns:q="urn:a" xmlns:q="urn:b"/>"#,
+                "duplicate namespace 'q' at 1:20",
+            ),
+            (
+                r#"<a xmlns:p="urn:p" xmlns="urn:a" xmlns="urn:b"/>"#,
+                "duplicate default namespace at 1:34",
+            ),
+            (r#"<a b="1" b="2"/>"#, "duplicate attribute 'b' at 1:10"),
+            (
+                r#"<a xmlns:p="urn:x" xmlns:q="urn:x" p:b="1" q:b="2"/>"#,
+                "duplicate attribute 'b' at 1:44",
+            ),
+            (r#"<xmlns:q/>"#, "reserved prefix 'xmlns' at 1:2"),
+            (r#"<a><q:b/></a>"#, "undeclared prefix 'q' at 1:5"),
+            (r#"<a q:b="1"/>"#, "undeclared prefix 'q' at 1:4"),
+        ] {
+            let error = parse_xml(xml, &Limits::new()).err().expect("invalid XML");
+            assert_eq!(error.to_string(), format!("XML parse error: {message}"), "{xml}");
+        }
+    }
 
     /// The scalars `xpath` gives on `crawler`.
     fn scalars(crawler: &Crawler, xpath: &str) -> Vec<ScalarValue> {

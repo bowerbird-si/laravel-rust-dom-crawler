@@ -3027,6 +3027,158 @@
                 "ok": true,
                 "value": "<html><head><script>a</script></head><body>﻿<p>x</p></body></html>"
             }
+        },
+        {
+            "id": "crawler-noscript-markup",
+            "op": "crawler",
+            "content": "<body><noscript><b>x</b></noscript></body>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(//noscript/b)"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-formatting-order",
+            "op": "crawler",
+            "content": "<b z=\"1\" a=\"2\">x</b>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<html><head></head><body><b z=\"1\" a=\"2\">x</b></body></html>"
+            }
+        },
+        {
+            "id": "crawler-literal-comment",
+            "op": "crawler",
+            "content": "<body><!-- a &amp; &#65; --></body>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "string(//comment())"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    " a &amp; &#65; "
+                ]
+            }
+        },
+        {
+            "id": "crawler-caption-cell",
+            "op": "crawler",
+            "content": "<table><caption>c<th>x</th></table>",
+            "inspect": {
+                "op": "outer_html"
+            },
+            "out": {
+                "ok": true,
+                "value": "<html><head></head><body><table><caption>c</caption><tbody><tr><th>x</th></tr></tbody></table></body></html>"
+            }
+        },
+        {
+            "id": "crawler-id-p-id",
+            "op": "crawler",
+            "content": "<p id='target'>x</p>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    0
+                ]
+            }
+        },
+        {
+            "id": "crawler-id-p-xml-id",
+            "op": "crawler",
+            "content": "<p xml:id='target'>x</p>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-id-div-id",
+            "op": "crawler",
+            "content": "<div id='target'>x</div>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    0
+                ]
+            }
+        },
+        {
+            "id": "crawler-id-div-xml-id",
+            "op": "crawler",
+            "content": "<div xml:id='target'>x</div>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
+        },
+        {
+            "id": "crawler-id-span-id",
+            "op": "crawler",
+            "content": "<span id='target'>x</span>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    0
+                ]
+            }
+        },
+        {
+            "id": "crawler-id-span-xml-id",
+            "op": "crawler",
+            "content": "<span xml:id='target'>x</span>",
+            "inspect": {
+                "op": "evaluate",
+                "xpath": "count(id('target'))"
+            },
+            "out": {
+                "ok": true,
+                "kind": "scalars",
+                "values": [
+                    1
+                ]
+            }
         }
     ]
 }

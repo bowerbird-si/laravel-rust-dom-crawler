@@ -68,7 +68,7 @@ fn run(html: &str) -> Result<(), Error> {
 
 ## Deliberate differences
 
-31 of the 36 abilities in `parity.toml` match PHP's behaviour across the 331 shared PHP conformance fixtures. Five differ on purpose, each with the reason in `parity.toml` and a test that shows the port's answer:
+31 of the 36 abilities in `parity.toml` match PHP's behaviour across the 342 shared PHP conformance fixtures. Five differ on purpose, each with the reason in `parity.toml` and a test that shows the port's answer:
 
 - **HTML:** PHP's parser (lexbor) drops what follows some void tags inside SVG or MathML, and rebuilds an open formatting element inside a following `<textarea>`. The port keeps the WHATWG result. See [Selectors and XPath](selectors-and-xpath.md#filtering-with-css-and-xpath). The charsets are found as PHP finds them, but the bytes are decoded with the encodings of the Encoding Standard: PHP's parser has no characters for the second half of Shift_JIS (lead bytes `E1` to `FB`: the rarer kanji and the vendor rows) and answers `U+FFFD` for them, and reads the `replacement` encoding as an empty document where the port keeps its single `U+FFFD`.
 - **XML:** malformed XML, a DTD and an undeclared namespace prefix are `Error::XmlParse`, where PHP answers with an empty crawler, reads the DTD, or keeps the name without a namespace. XML bytes are decoded from a byte order mark or from the encoding the declaration names; an encoding that only libxml2 knows, such as `UTF-7`, is `Error::XmlParse` too, and the CJK encodings are read with the tables of the Encoding Standard, where PHP refuses some byte sequences and reads others. See [Troubleshooting](troubleshooting.md).
@@ -91,3 +91,9 @@ A few API surfaces follow Rust idioms instead of PHP's mutable globals or libxml
 - **`extract` return type:** In PHP, `extract(['href'])` flattens a single attribute to `list<string>` while multi-attribute calls return `list<list<string>>`. In Rust, use `extract_single("href")` for `Vec<String>` and `extract(&["_name", "href"])` for `Vec<Vec<String>>`.
 - **Default values on `text()`, `html()`, `attr()`:** Rust splits the fallible methods (`text(true) -> Result<String>`) from the fallback helpers (`text_or("default", true) -> String`).
 - **`|item` CSS selector:** As in `symfony/css-selector` v8.2.1, a bare leading `|` without a prefix or `*` is a syntax error (`Error::CssSyntax`).
+
+## XML diagnostics in 0.3
+
+Namespace errors and duplicate XML attributes now use the same wording in Go and Rust.
+For example, `<a b="1" b="2"/>` gives `XML parse error: duplicate attribute 'b' at 1:10`.
+Match `Error::XmlParse` instead of comparing the message.
