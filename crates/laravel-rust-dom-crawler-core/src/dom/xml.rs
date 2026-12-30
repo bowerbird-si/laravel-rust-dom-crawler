@@ -576,7 +576,7 @@ mod tests {
             (r#"<a><q:b/></a>"#, "undeclared prefix 'q' at 1:5"),
             (r#"<a q:b="1"/>"#, "undeclared prefix 'q' at 1:4"),
         ] {
-            let error = parse_xml(xml, &Limits::new()).err().expect("invalid XML");
+            let error = parse_xml(xml, &Limits::new()).expect_err("invalid XML");
             assert_eq!(error.to_string(), format!("XML parse error: {message}"), "{xml}");
         }
     }
